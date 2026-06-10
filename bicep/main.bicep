@@ -38,9 +38,6 @@ param preprocessJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-hel
 @description('Inference job image placeholder.')
 param inferenceJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
-@description('Azure ML compute size for burst GPU work.')
-param mlComputeVmSize string = 'Standard_DS3_v2'
-
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().name, projectName, environment), 0, 6)
 var compactName = toLower('${projectName}${environment}${uniqueSuffix}')
 var storageAccountName = 'st${compactName}'
@@ -55,7 +52,6 @@ var backendAppName = 'ca-${projectName}-api-${environment}'
 var preprocessJobName = 'job-${projectName}-preprocess-${environment}'
 var inferenceJobName = 'job-${projectName}-inference-${environment}'
 var amlWorkspaceName = 'mlw-${projectName}-${environment}-${uniqueSuffix}'
-var amlComputeName = 'cpu-gpu-burst'
 
 module monitoring 'modules/monitoring.bicep' = {
   name: 'monitoring'
@@ -139,8 +135,6 @@ module ml 'modules/ml.bicep' = {
   params: {
     location: location
     workspaceName: amlWorkspaceName
-    computeName: amlComputeName
-    computeVmSize: mlComputeVmSize
     storageAccountId: storage.outputs.storageAccountId
     keyVaultId: keyVault.outputs.keyVaultId
     applicationInsightsId: monitoring.outputs.appInsightsId
@@ -155,7 +149,6 @@ output storageDfsEndpoint string = storage.outputs.dfsEndpoint
 output fastApiUrl string = compute.outputs.backendUrl
 output containerAppsEnvironmentDefaultDomain string = compute.outputs.defaultDomain
 output amlWorkspaceName string = ml.outputs.workspaceName
-output amlComputeName string = ml.outputs.computeName
 output aiSearchEndpoint string = aiSearch.outputs.endpoint
 output openAiEndpoint string = openAi.outputs.endpoint
 output keyVaultName string = keyVault.outputs.keyVaultName

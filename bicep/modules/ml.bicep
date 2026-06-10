@@ -4,12 +4,6 @@ param location string
 @description('Workspace name.')
 param workspaceName string
 
-@description('Compute cluster name.')
-param computeName string
-
-@description('Compute VM size.')
-param computeVmSize string = 'Standard_DS3_v2'
-
 @description('Linked storage account resource ID.')
 param storageAccountId string
 
@@ -40,36 +34,16 @@ resource workspace 'Microsoft.MachineLearningServices/workspaces@2024-04-01' = {
     allowPublicAccessWhenBehindVnet: true
     applicationInsights: applicationInsightsId
     containerRegistry: containerRegistryId
-    description: 'DeepSeismic2 PoC workspace'
-    discoveryUrl: 'https://ml.azure.com'
+    description: 'DeepSeismic2 PoC workspace — use serverless compute for training jobs'
     hbiWorkspace: false
     keyVault: keyVaultId
     publicNetworkAccess: 'Enabled'
     storageAccount: storageAccountId
-  }
-}
-
-resource compute 'Microsoft.MachineLearningServices/workspaces/computes@2024-04-01' = {
-  parent: workspace
-  name: computeName
-  location: location
-  properties: {
-    computeType: 'AmlCompute'
-    disableLocalAuth: false
-    properties: {
-      enableNodePublicIp: true
-      remoteLoginPortPublicAccess: 'Disabled'
-      scaleSettings: {
-        maxNodeCount: 1
-        minNodeCount: 0
-        nodeIdleTimeBeforeScaleDown: 'PT120S'
-      }
-      vmPriority: 'Dedicated'
-      vmSize: computeVmSize
+    serverlessComputeSettings: {
+      serverlessComputeNoPublicIP: false
     }
   }
 }
 
 output workspaceId string = workspace.id
 output workspaceName string = workspace.name
-output computeName string = compute.name
