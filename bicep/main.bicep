@@ -23,6 +23,9 @@ param tags object = {
 ])
 param searchSkuName string = 'basic'
 
+@description('Azure AI Search region override (use if primary region is out of capacity).')
+param searchLocation string = location
+
 @description('Azure OpenAI region. Keep this separate from the main region if model availability requires it.')
 param openAiLocation string = location
 
@@ -42,7 +45,7 @@ var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourc
 var compactName = toLower('${projectName}${environment}${uniqueSuffix}')
 var storageAccountName = 'st${compactName}'
 var acrName = 'acr${compactName}'
-var keyVaultName = 'kv-${projectName}-${environment}-${uniqueSuffix}'
+var keyVaultName = 'kv-ds2${environment}${uniqueSuffix}'
 var logAnalyticsName = 'log-${projectName}-${environment}-${uniqueSuffix}'
 var appInsightsName = 'appi-${projectName}-${environment}-${uniqueSuffix}'
 var searchServiceName = 'srch-${projectName}-${environment}-${uniqueSuffix}'
@@ -94,7 +97,7 @@ module containerRegistry 'modules/container-registry.bicep' = {
 module aiSearch 'modules/ai-search.bicep' = {
   name: 'aiSearch'
   params: {
-    location: location
+    location: searchLocation
     searchServiceName: searchServiceName
     skuName: searchSkuName
     tags: tags
