@@ -51,9 +51,11 @@ resource chatDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-0
   }
 }
 
+@batchSize(1)
 resource embeddingDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-04-01-preview' = {
   parent: account
   name: 'embeddings'
+  dependsOn: [chatDeployment]
   sku: {
     name: 'Standard'
     capacity: 10
