@@ -57,7 +57,7 @@ resource compute 'Microsoft.MachineLearningServices/workspaces/computes@2024-04-
     computeType: 'AmlCompute'
     disableLocalAuth: false
     properties: {
-      enableNodePublicIp: false
+      enableNodePublicIp: true
       remoteLoginPortPublicAccess: 'Disabled'
       scaleSettings: {
         maxNodeCount: 1
