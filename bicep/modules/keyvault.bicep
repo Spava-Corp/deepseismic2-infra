@@ -12,7 +12,8 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   location: location
   tags: tags
   properties: {
-    enablePurgeProtection: false
+    enableSoftDelete: true
+    enablePurgeProtection: true
     enableRbacAuthorization: true
     enabledForDeployment: false
     enabledForDiskEncryption: false
@@ -22,7 +23,7 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
       family: 'A'
       name: 'standard'
     }
-    softDeleteRetentionInDays: 7
+    softDeleteRetentionInDays: 90
     tenantId: subscription().tenantId
   }
 }
