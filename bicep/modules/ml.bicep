@@ -8,7 +8,7 @@ param workspaceName string
 param computeName string
 
 @description('Compute VM size.')
-param computeVmSize string = 'Standard_NC6s_v3'
+param computeVmSize string = 'Standard_DS3_v2'
 
 @description('Linked storage account resource ID.')
 param storageAccountId string

@@ -39,7 +39,7 @@ param preprocessJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-hel
 param inferenceJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
 @description('Azure ML compute size for burst GPU work.')
-param mlComputeVmSize string = 'Standard_NC6s_v3'
+param mlComputeVmSize string = 'Standard_DS3_v2'
 
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().name, projectName, environment), 0, 6)
 var compactName = toLower('${projectName}${environment}${uniqueSuffix}')
