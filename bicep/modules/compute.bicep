@@ -1,0 +1,207 @@
+@description('Azure region for Container Apps.')
+param location string
+
+@description('Container Apps environment name.')
+param containerEnvironmentName string
+
+@description('FastAPI backend app name.')
+param backendAppName string
+
+@description('Manual preprocessing job name.')
+param preprocessJobName string
+
+@description('Manual inference job name.')
+param inferenceJobName string
+
+@description('Log Analytics workspace name.')
+param logAnalyticsWorkspaceName string
+
+@description('Log Analytics workspace customer ID.')
+param logAnalyticsWorkspaceCustomerId string
+
+@description('Application Insights connection string.')
+param appInsightsConnectionString string
+
+@description('Public or private image for the FastAPI backend.')
+param backendImage string
+
+@description('Image used for preprocessing jobs.')
+param preprocessJobImage string
+
+@description('Image used for inference jobs.')
+param inferenceJobImage string
+
+@description('Storage account name for environment variables.')
+param storageAccountName string
+
+@description('AI Search endpoint for environment variables.')
+param aiSearchEndpoint string
+
+@description('Azure OpenAI endpoint for environment variables.')
+param openAiEndpoint string
+
+@description('Common resource tags.')
+param tags object
+
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
+  name: logAnalyticsWorkspaceName
+}
+
+resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
+  name: containerEnvironmentName
+  location: location
+  tags: tags
+  properties: {
+    appLogsConfiguration: {
+      destination: 'log-analytics'
+      logAnalyticsConfiguration: {
+        customerId: logAnalyticsWorkspaceCustomerId
+        sharedKey: logAnalytics.listKeys().primarySharedKey
+      }
+    }
+  }
+}
+
+resource backend 'Microsoft.App/containerApps@2024-03-01' = {
+  name: backendAppName
+  location: location
+  tags: tags
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        allowInsecure: false
+        external: true
+        targetPort: 8000
+        transport: 'auto'
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'fastapi'
+          image: backendImage
+          env: [
+            {
+              name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+              value: appInsightsConnectionString
+            }
+            {
+              name: 'STORAGE_ACCOUNT_NAME'
+              value: storageAccountName
+            }
+            {
+              name: 'AI_SEARCH_ENDPOINT'
+              value: aiSearchEndpoint
+            }
+            {
+              name: 'AZURE_OPENAI_ENDPOINT'
+              value: openAiEndpoint
+            }
+          ]
+          resources: {
+            cpu: json('0.5')
+            memory: '1Gi'
+          }
+        }
+      ]
+      scale: {
+        minReplicas: 0
+        maxReplicas: 1
+      }
+    }
+  }
+}
+
+resource preprocessJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: preprocessJobName
+  location: location
+  tags: tags
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    environmentId: environment.id
+    configuration: {
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      triggerType: 'Manual'
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'preprocess'
+          image: preprocessJobImage
+          env: [
+            {
+              name: 'STORAGE_ACCOUNT_NAME'
+              value: storageAccountName
+            }
+            {
+              name: 'APPINSIGHTS_CONNECTION_STRING'
+              value: appInsightsConnectionString
+            }
+          ]
+          resources: {
+            cpu: json('1.0')
+            memory: '2Gi'
+          }
+        }
+      ]
+    }
+  }
+}
+
+resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: inferenceJobName
+  location: location
+  tags: tags
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    environmentId: environment.id
+    configuration: {
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      triggerType: 'Manual'
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'inference'
+          image: inferenceJobImage
+          env: [
+            {
+              name: 'STORAGE_ACCOUNT_NAME'
+              value: storageAccountName
+            }
+            {
+              name: 'AZURE_OPENAI_ENDPOINT'
+              value: openAiEndpoint
+            }
+          ]
+          resources: {
+            cpu: json('2.0')
+            memory: '4Gi'
+          }
+        }
+      ]
+    }
+  }
+}
+
+output backendUrl string = empty(backend.properties.configuration.ingress.fqdn) ? '' : 'https://${backend.properties.configuration.ingress.fqdn}'
+output defaultDomain string = environment.properties.defaultDomain

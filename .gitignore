@@ -1,0 +1,14 @@
+# Local tooling
+.azure/
+.vscode/
+
+# PowerShell
+*.ps1.user
+
+# Bicep build outputs
+*.json
+!bicep/parameters/*.json
+
+# OS noise
+Thumbs.db
+.DS_Store

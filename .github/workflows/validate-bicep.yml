@@ -1,0 +1,71 @@
+name: Validate Bicep
+
+on:
+  pull_request:
+    paths:
+      - 'bicep/**'
+      - '.github/workflows/validate-bicep.yml'
+
+permissions:
+  contents: read
+
+env:
+  RESOURCE_GROUP: rg-deepseismic2-dev
+  LOCATION: eastus2
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bicep
+        uses: Azure/setup-bicep@v2
+
+      - name: Build Bicep
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            echo "Building $file"
+            bicep build "$file"
+          done < <(find bicep -name '*.bicep' -type f | sort)
+
+      - name: Lint Bicep
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            echo "Linting $file"
+            bicep lint "$file"
+          done < <(find bicep -name '*.bicep' -type f | sort)
+
+      - name: Azure login
+        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Ensure resource group exists for what-if
+        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az group create \
+              --name "$RESOURCE_GROUP" \
+              --location "$LOCATION" \
+              --tags project=deepseismic2 environment=dev owner=jospaid managedBy=github-actions
+
+      - name: What-if
+        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az deployment group what-if \
+              --resource-group "$RESOURCE_GROUP" \
+              --template-file bicep/main.bicep \
+              --parameters bicep/parameters/dev.bicepparam

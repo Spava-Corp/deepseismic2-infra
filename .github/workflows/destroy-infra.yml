@@ -1,0 +1,32 @@
+name: Destroy Infra
+
+on:
+  workflow_dispatch:
+    inputs:
+      resourceGroup:
+        description: Resource group to delete
+        required: true
+        default: rg-deepseismic2-dev
+
+permissions:
+  contents: read
+
+jobs:
+  destroy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Delete resource group
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az group delete \
+              --name "${{ github.event.inputs.resourceGroup }}" \
+              --yes \
+              --no-wait

@@ -1,0 +1,66 @@
+name: Deploy Infra
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RESOURCE_GROUP: rg-deepseismic2-dev
+  LOCATION: eastus2
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Ensure resource group exists
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az group create \
+              --name "$RESOURCE_GROUP" \
+              --location "$LOCATION" \
+              --tags project=deepseismic2 environment=dev owner=jospaid managedBy=github-actions
+
+      - name: Validate template
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az deployment group validate \
+              --resource-group "$RESOURCE_GROUP" \
+              --template-file bicep/main.bicep \
+              --parameters bicep/parameters/dev.bicepparam
+
+      - name: Deploy infrastructure
+        id: deploy
+        uses: azure/arm-deploy@v2
+        with:
+          resourceGroupName: ${{ env.RESOURCE_GROUP }}
+          template: ./bicep/main.bicep
+          parameters: ./bicep/parameters/dev.bicepparam
+          deploymentName: deepseismic2-dev-${{ github.run_number }}
+
+      - name: Show deployment outputs
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az deployment group show \
+              --resource-group "$RESOURCE_GROUP" \
+              --name "deepseismic2-dev-${{ github.run_number }}" \
+              --query properties.outputs

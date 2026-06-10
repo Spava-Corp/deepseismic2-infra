@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environment": {
+      "value": "dev"
+    },
+    "location": {
+      "value": "eastus2"
+    },
+    "projectName": {
+      "value": "deepseismic2"
+    },
+    "searchSkuName": {
+      "value": "basic"
+    },
+    "openAiLocation": {
+      "value": "eastus2"
+    },
+    "tags": {
+      "value": {
+        "project": "deepseismic2",
+        "environment": "dev",
+        "owner": "jospaid",
+        "costCenter": "poc"
+      }
+    }
+  }
+}
