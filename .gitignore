@@ -6,7 +6,8 @@
 *.ps1.user
 
 # Bicep build outputs
-*.json
+bicep/*.json
+bicep/**/*.json
 
 # OS noise
 Thumbs.db
