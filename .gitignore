@@ -7,7 +7,6 @@
 
 # Bicep build outputs
 *.json
-!bicep/parameters/*.json
 
 # OS noise
 Thumbs.db
