@@ -29,7 +29,7 @@ resource account 'Microsoft.CognitiveServices/accounts@2023-05-01' = {
   }
   properties: {
     customSubDomainName: accountName
-    publicNetworkAccess: 'Enabled'
+    publicNetworkAccess: 'Disabled'
   }
 }
 
@@ -74,3 +74,4 @@ output accountId string = account.id
 output endpoint string = 'https://${account.name}.openai.azure.com/'
 output chatDeploymentName string = chatDeployment.name
 output embeddingDeploymentName string = embeddingDeployment.name
+
