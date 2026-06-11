@@ -19,8 +19,9 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     accessTier: 'Hot'
     allowBlobPublicAccess: false
     allowSharedKeyAccess: true
-    isHnsEnabled: true
+    isHnsEnabled: false
     minimumTlsVersion: 'TLS1_2'
+    publicNetworkAccess: 'Disabled'
     supportsHttpsTrafficOnly: true
   }
 }
@@ -107,3 +108,4 @@ output storageAccountId string = storageAccount.id
 output storageAccountName string = storageAccount.name
 output blobEndpoint string = storageAccount.properties.primaryEndpoints.blob
 output dfsEndpoint string = storageAccount.properties.primaryEndpoints.dfs
+

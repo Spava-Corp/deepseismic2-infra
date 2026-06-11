@@ -23,8 +23,23 @@ param tags object = {
 ])
 param searchSkuName string = 'basic'
 
+@description('Azure AI Search region override (use if primary region is out of capacity).')
+param searchLocation string = location
+
 @description('Azure OpenAI region. Keep this separate from the main region if model availability requires it.')
 param openAiLocation string = location
+
+@description('Address space for the deployment virtual network.')
+param vnetAddressSpace string = '10.0.0.0/16'
+
+@description('CIDR prefix for the Container Apps infrastructure subnet.')
+param containerAppsSubnetPrefix string = '10.0.0.0/23'
+
+@description('CIDR prefix for the private endpoints subnet.')
+param privateEndpointsSubnetPrefix string = '10.0.2.0/24'
+
+@description('Enable the Azure Container Registry private endpoint after the registry SKU is upgraded to Premium.')
+param enableContainerRegistryPrivateEndpoint bool = false
 
 @description('Backend container image. Public image default keeps the first deployment cheap and working.')
 param backendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
@@ -35,14 +50,11 @@ param preprocessJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-hel
 @description('Inference job image placeholder.')
 param inferenceJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
-@description('Azure ML compute size for burst GPU work.')
-param mlComputeVmSize string = 'Standard_NC6s_v3'
-
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().name, projectName, environment), 0, 6)
 var compactName = toLower('${projectName}${environment}${uniqueSuffix}')
 var storageAccountName = 'st${compactName}'
 var acrName = 'acr${compactName}'
-var keyVaultName = 'kv-${projectName}-${environment}-${uniqueSuffix}'
+var keyVaultName = 'kv-ds2${environment}${uniqueSuffix}'
 var logAnalyticsName = 'log-${projectName}-${environment}-${uniqueSuffix}'
 var appInsightsName = 'appi-${projectName}-${environment}-${uniqueSuffix}'
 var searchServiceName = 'srch-${projectName}-${environment}-${uniqueSuffix}'
@@ -52,7 +64,24 @@ var backendAppName = 'ca-${projectName}-api-${environment}'
 var preprocessJobName = 'job-${projectName}-preprocess-${environment}'
 var inferenceJobName = 'job-${projectName}-inference-${environment}'
 var amlWorkspaceName = 'mlw-${projectName}-${environment}-${uniqueSuffix}'
-var amlComputeName = 'cpu-gpu-burst'
+var virtualNetworkName = 'vnet-${projectName}-${environment}'
+var storagePrivateEndpointName = 'pe-${projectName}-${environment}-storage'
+var keyVaultPrivateEndpointName = 'pe-${projectName}-${environment}-keyvault'
+var acrPrivateEndpointName = 'pe-${projectName}-${environment}-acr'
+var openAiPrivateEndpointName = 'pe-${projectName}-${environment}-openai'
+var aiSearchPrivateEndpointName = 'pe-${projectName}-${environment}-search'
+
+module networking 'modules/networking.bicep' = {
+  name: 'networking'
+  params: {
+    location: location
+    virtualNetworkName: virtualNetworkName
+    addressSpace: vnetAddressSpace
+    containerAppsSubnetPrefix: containerAppsSubnetPrefix
+    privateEndpointsSubnetPrefix: privateEndpointsSubnetPrefix
+    tags: tags
+  }
+}
 
 module monitoring 'modules/monitoring.bicep' = {
   name: 'monitoring'
@@ -87,6 +116,7 @@ module containerRegistry 'modules/container-registry.bicep' = {
   params: {
     location: location
     registryName: acrName
+    enablePrivateEndpoint: enableContainerRegistryPrivateEndpoint
     tags: tags
   }
 }
@@ -94,7 +124,7 @@ module containerRegistry 'modules/container-registry.bicep' = {
 module aiSearch 'modules/ai-search.bicep' = {
   name: 'aiSearch'
   params: {
-    location: location
+    location: searchLocation
     searchServiceName: searchServiceName
     skuName: searchSkuName
     tags: tags
@@ -121,6 +151,7 @@ module compute 'modules/compute.bicep' = {
     logAnalyticsWorkspaceName: logAnalyticsName
     logAnalyticsWorkspaceCustomerId: monitoring.outputs.logAnalyticsWorkspaceCustomerId
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+    containerAppsInfrastructureSubnetId: networking.outputs.containerAppsSubnetId
     backendImage: backendImage
     preprocessJobImage: preprocessJobImage
     inferenceJobImage: inferenceJobImage
@@ -136,12 +167,35 @@ module ml 'modules/ml.bicep' = {
   params: {
     location: location
     workspaceName: amlWorkspaceName
-    computeName: amlComputeName
-    computeVmSize: mlComputeVmSize
     storageAccountId: storage.outputs.storageAccountId
     keyVaultId: keyVault.outputs.keyVaultId
     applicationInsightsId: monitoring.outputs.appInsightsId
     containerRegistryId: containerRegistry.outputs.registryId
+    tags: tags
+  }
+}
+
+module privateEndpoints 'modules/private-endpoints.bicep' = {
+  name: 'privateEndpoints'
+  params: {
+    location: location
+    privateEndpointSubnetId: networking.outputs.privateEndpointsSubnetId
+    storageAccountId: storage.outputs.storageAccountId
+    keyVaultId: keyVault.outputs.keyVaultId
+    registryId: containerRegistry.outputs.registryId
+    openAiAccountId: openAi.outputs.accountId
+    searchServiceId: aiSearch.outputs.searchServiceId
+    storageBlobPrivateDnsZoneId: networking.outputs.storageBlobPrivateDnsZoneId
+    keyVaultPrivateDnsZoneId: networking.outputs.keyVaultPrivateDnsZoneId
+    acrPrivateDnsZoneId: networking.outputs.acrPrivateDnsZoneId
+    openAiPrivateDnsZoneId: networking.outputs.openAiPrivateDnsZoneId
+    aiSearchPrivateDnsZoneId: networking.outputs.aiSearchPrivateDnsZoneId
+    storagePrivateEndpointName: storagePrivateEndpointName
+    keyVaultPrivateEndpointName: keyVaultPrivateEndpointName
+    acrPrivateEndpointName: acrPrivateEndpointName
+    openAiPrivateEndpointName: openAiPrivateEndpointName
+    aiSearchPrivateEndpointName: aiSearchPrivateEndpointName
+    enableContainerRegistryPrivateEndpoint: enableContainerRegistryPrivateEndpoint
     tags: tags
   }
 }
@@ -152,9 +206,12 @@ output storageDfsEndpoint string = storage.outputs.dfsEndpoint
 output fastApiUrl string = compute.outputs.backendUrl
 output containerAppsEnvironmentDefaultDomain string = compute.outputs.defaultDomain
 output amlWorkspaceName string = ml.outputs.workspaceName
-output amlComputeName string = ml.outputs.computeName
 output aiSearchEndpoint string = aiSearch.outputs.endpoint
 output openAiEndpoint string = openAi.outputs.endpoint
 output keyVaultName string = keyVault.outputs.keyVaultName
 output keyVaultUri string = keyVault.outputs.vaultUri
 output containerRegistryLoginServer string = containerRegistry.outputs.loginServer
+output virtualNetworkId string = networking.outputs.virtualNetworkId
+output containerAppsSubnetId string = networking.outputs.containerAppsSubnetId
+output privateEndpointsSubnetId string = networking.outputs.privateEndpointsSubnetId
+

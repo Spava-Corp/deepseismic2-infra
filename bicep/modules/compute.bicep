@@ -22,6 +22,9 @@ param logAnalyticsWorkspaceCustomerId string
 @description('Application Insights connection string.')
 param appInsightsConnectionString string
 
+@description('Subnet resource ID delegated to Microsoft.App/environments.')
+param containerAppsInfrastructureSubnetId string
+
 @description('Public or private image for the FastAPI backend.')
 param backendImage string
 
@@ -58,6 +61,10 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
         customerId: logAnalyticsWorkspaceCustomerId
         sharedKey: logAnalytics.listKeys().primarySharedKey
       }
+    }
+    vnetConfiguration: {
+      infrastructureSubnetId: containerAppsInfrastructureSubnetId
+      internal: true
     }
   }
 }
@@ -205,3 +212,4 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
 
 output backendUrl string = empty(backend.properties.configuration.ingress.fqdn) ? '' : 'https://${backend.properties.configuration.ingress.fqdn}'
 output defaultDomain string = environment.properties.defaultDomain
+

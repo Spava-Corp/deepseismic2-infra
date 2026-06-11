@@ -18,7 +18,7 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
     enabledForDeployment: false
     enabledForDiskEncryption: false
     enabledForTemplateDeployment: true
-    publicNetworkAccess: 'Enabled'
+    publicNetworkAccess: 'Disabled'
     sku: {
       family: 'A'
       name: 'standard'
@@ -31,3 +31,4 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
 output keyVaultId string = vault.id
 output keyVaultName string = vault.name
 output vaultUri string = vault.properties.vaultUri
+

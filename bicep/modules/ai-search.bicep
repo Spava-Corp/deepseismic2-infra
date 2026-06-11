@@ -24,10 +24,11 @@ resource searchService 'Microsoft.Search/searchServices@2023-11-01' = {
   properties: {
     hostingMode: 'default'
     partitionCount: 1
-    publicNetworkAccess: 'enabled'
+    publicNetworkAccess: 'disabled'
     replicaCount: 1
   }
 }
 
 output searchServiceId string = searchService.id
 output endpoint string = 'https://${searchService.name}.search.windows.net'
+
