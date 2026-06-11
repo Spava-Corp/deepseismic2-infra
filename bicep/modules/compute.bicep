@@ -66,6 +66,12 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
       infrastructureSubnetId: containerAppsInfrastructureSubnetId
       internal: true
     }
+    workloadProfiles: [
+      {
+        name: 'Consumption'
+        workloadProfileType: 'Consumption'
+      }
+    ]
   }
 }
 

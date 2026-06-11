@@ -32,31 +32,67 @@ resource virtualNetwork 'Microsoft.Network/virtualNetworks@2023-09-01' = {
         addressSpace
       ]
     }
-  }
-}
-
-resource containerAppsSubnet 'Microsoft.Network/virtualNetworks/subnets@2023-09-01' = {
-  parent: virtualNetwork
-  name: containerAppsSubnetName
-  properties: {
-    addressPrefix: containerAppsSubnetPrefix
-    delegations: [
+    subnets: [
       {
-        name: 'container-apps-delegation'
+        name: containerAppsSubnetName
         properties: {
-          serviceName: 'Microsoft.App/environments'
+          addressPrefix: containerAppsSubnetPrefix
+          networkSecurityGroup: {
+            id: containerAppsNsg.id
+          }
+          delegations: [
+            {
+              name: 'Microsoft.App.environments'
+              properties: {
+                serviceName: 'Microsoft.App/environments'
+              }
+            }
+          ]
+        }
+      }
+      {
+        name: privateEndpointsSubnetName
+        properties: {
+          addressPrefix: privateEndpointsSubnetPrefix
+          networkSecurityGroup: {
+            id: privateEndpointsNsg.id
+          }
+          privateEndpointNetworkPolicies: 'Disabled'
         }
       }
     ]
   }
 }
 
-resource privateEndpointsSubnet 'Microsoft.Network/virtualNetworks/subnets@2023-09-01' = {
-  parent: virtualNetwork
-  name: privateEndpointsSubnetName
+resource containerAppsNsg 'Microsoft.Network/networkSecurityGroups@2023-09-01' = {
+  name: 'nsg-${containerAppsSubnetName}'
+  location: location
+  tags: tags
   properties: {
-    addressPrefix: privateEndpointsSubnetPrefix
-    privateEndpointNetworkPolicies: 'Disabled'
+    securityRules: [
+      {
+        name: 'AllowHTTPSInbound'
+        properties: {
+          priority: 100
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: '*'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '443'
+        }
+      }
+    ]
+  }
+}
+
+resource privateEndpointsNsg 'Microsoft.Network/networkSecurityGroups@2023-09-01' = {
+  name: 'nsg-${privateEndpointsSubnetName}'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: []
   }
 }
 
@@ -152,8 +188,8 @@ resource aiSearchPrivateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNe
 }
 
 output virtualNetworkId string = virtualNetwork.id
-output containerAppsSubnetId string = containerAppsSubnet.id
-output privateEndpointsSubnetId string = privateEndpointsSubnet.id
+output containerAppsSubnetId string = '${virtualNetwork.id}/subnets/${containerAppsSubnetName}'
+output privateEndpointsSubnetId string = '${virtualNetwork.id}/subnets/${privateEndpointsSubnetName}'
 output storageBlobPrivateDnsZoneId string = storagePrivateDnsZone.id
 output keyVaultPrivateDnsZoneId string = keyVaultPrivateDnsZone.id
 output acrPrivateDnsZoneId string = acrPrivateDnsZone.id
