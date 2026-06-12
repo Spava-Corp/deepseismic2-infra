@@ -1,0 +1,18 @@
+# Kaylee — History
+
+## Project Context
+- **Project:** deepseismic2-infra — Infrastructure CI/CD for DeepSeismic2 PoC
+- **Stack:** Azure Bicep, Container Apps, ACR, Storage, Key Vault, VNet, Private Endpoints, Azure OpenAI, AI Search, Azure ML
+- **Application repo:** x3nc0n/deepseismic2 (Python FastAPI backend + Gradio UI)
+- **User:** jospaid
+
+## Learnings
+
+- `bicep\modules\compute.bicep` owns the runtime Container Apps for DeepSeismic2; issue #1 keeps `job-${projectName}-preprocess-${environment}` and `job-${projectName}-inference-${environment}` unchanged while extending only the API/UI app surface.
+- Runtime image rollout is now threaded through `bicep\main.bicep` with `backendImage`, `frontendImage`, `containerRegistryId`, and `containerRegistryLoginServer`, and the API/UI apps authenticate to ACR with system-assigned identities plus `AcrPull`.
+- The Gradio frontend app name pattern is `ca-${projectName}-ui-${environment}`, its container name is `gradio`, and `API_BASE_URL` should be derived inside `bicep\modules\compute.bicep` from the backend ingress FQDN instead of hardcoding.
+- `bicep\parameters\dev.bicepparam` is the expected place to pin dev API/UI image digests for deployments and post-deploy checks rely on `frontendUrl` and `fastApiUrl` outputs from `bicep\main.bicep`.
+
+## Team Coordination
+
+**2026-06-12T17:04:00Z** — Scribe merged issue #1 triage and Kaylee's implementation notes into `decisions.md`. Orchestration logs created documenting completion of all 4 work items (UI app, ACR pull auth, parameter plumbing, API_BASE_URL derivation, dev.bicepparam updates). Bicep build/lint/validate passed. Handoff to Wash for validation phase.
