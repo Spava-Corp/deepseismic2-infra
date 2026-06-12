@@ -49,9 +49,6 @@ param aiSearchEndpoint string
 @description('Azure OpenAI endpoint for environment variables.')
 param openAiEndpoint string
 
-@description('Resource ID of the Azure Container Registry that stores runtime images.')
-param containerRegistryId string
-
 @description('Login server of the Azure Container Registry that stores runtime images.')
 param containerRegistryLoginServer string
 
@@ -61,12 +58,6 @@ param tags object
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: logAnalyticsWorkspaceName
 }
-
-resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
-  name: last(split(containerRegistryId, '/'))
-}
-
-var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: containerEnvironmentName
@@ -206,26 +197,6 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
   dependsOn: [
     backend
   ]
-}
-
-resource backendAcrPullRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(containerRegistry.id, backend.id, acrPullRoleDefinitionId)
-  scope: containerRegistry
-  properties: {
-    roleDefinitionId: acrPullRoleDefinitionId
-    principalId: backend.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
-resource frontendAcrPullRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(containerRegistry.id, frontend.id, acrPullRoleDefinitionId)
-  scope: containerRegistry
-  properties: {
-    roleDefinitionId: acrPullRoleDefinitionId
-    principalId: frontend.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
 }
 
 resource preprocessJob 'Microsoft.App/jobs@2024-03-01' = {
