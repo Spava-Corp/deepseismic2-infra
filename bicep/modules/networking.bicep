@@ -96,8 +96,8 @@ resource privateEndpointsNsg 'Microsoft.Network/networkSecurityGroups@2023-09-01
   }
 }
 
-#disable-next-line no-hardcoded-env-urls
 resource storagePrivateDnsZone 'Microsoft.Network/privateDnsZones@2020-06-01' = {
+  #disable-next-line no-hardcoded-env-urls
   name: 'privatelink.blob.core.windows.net'
   location: 'global'
   tags: tags

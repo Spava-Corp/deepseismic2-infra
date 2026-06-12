@@ -198,9 +198,6 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
       }
     }
   }
-  dependsOn: [
-    backend
-  ]
 }
 
 resource preprocessJob 'Microsoft.App/jobs@2024-03-01' = {

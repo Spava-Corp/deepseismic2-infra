@@ -54,6 +54,7 @@ jobs:
           template: ./bicep/main.bicep
           parameters: ./bicep/parameters/dev.bicepparam
           deploymentName: deepseismic2-dev-${{ github.run_number }}
+          failOnStdErr: false
 
       - name: Show deployment outputs
         uses: azure/cli@v2
