@@ -185,6 +185,18 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'API_BASE_URL'
               value: backendUrl
             }
+            {
+              name: 'AZURE_PROJECT_ENDPOINT'
+              value: openAiEndpoint
+            }
+            {
+              name: 'AZURE_OPENAI_ENDPOINT'
+              value: openAiEndpoint
+            }
+            {
+              name: 'STORAGE_ACCOUNT_NAME'
+              value: storageAccountName
+            }
           ]
           resources: {
             cpu: json('0.5')
