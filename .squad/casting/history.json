@@ -1,0 +1,17 @@
+{
+  "universe_usage_history": [],
+  "assignment_cast_snapshots": {
+  "assignments": [
+    {
+      "assignment_id": "deepseismic2-infra-001",
+      "universe": "Firefly",
+      "created_at": "2026-06-12T17:43:56Z",
+      "agents": {
+        "lead": "Mal",
+        "infra-dev": "Kaylee",
+        "tester": "Wash"
+      }
+    }
+  ]
+}
+}
