@@ -1,5 +1,8 @@
 # DeepSeismic2 Infrastructure CI/CD
 
+[![Deploy Infra](https://github.com/Spava-Corp/deepseismic2-infra/actions/workflows/deploy-infra.yml/badge.svg)](https://github.com/Spava-Corp/deepseismic2-infra/actions/workflows/deploy-infra.yml)
+[![Validate Bicep](https://github.com/Spava-Corp/deepseismic2-infra/actions/workflows/validate-bicep.yml/badge.svg)](https://github.com/Spava-Corp/deepseismic2-infra/actions/workflows/validate-bicep.yml)
+
 This repo owns the Azure infrastructure for the DeepSeismic2 PoC: ADLS Gen2, Azure Container Apps, Azure Machine Learning, Azure AI Search, Azure OpenAI, Azure Container Registry, Key Vault, and monitoring.
 
 The application code lives in [`x3nc0n/deepseismic2`](https://github.com/x3nc0n/deepseismic2). This repo is intentionally separate so infra changes, secrets, and deployment workflows stay isolated from product code.
