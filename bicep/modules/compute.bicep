@@ -7,6 +7,9 @@ param containerEnvironmentName string
 @description('FastAPI backend app name.')
 param backendAppName string
 
+@description('Gradio frontend app name.')
+param frontendAppName string
+
 @description('Manual preprocessing job name.')
 param preprocessJobName string
 
@@ -28,6 +31,9 @@ param containerAppsInfrastructureSubnetId string
 @description('Public or private image for the FastAPI backend.')
 param backendImage string
 
+@description('Public or private image for the Gradio frontend.')
+param frontendImage string
+
 @description('Image used for preprocessing jobs.')
 param preprocessJobImage string
 
@@ -43,12 +49,24 @@ param aiSearchEndpoint string
 @description('Azure OpenAI endpoint for environment variables.')
 param openAiEndpoint string
 
+@description('Resource ID of the Azure Container Registry that stores runtime images.')
+param containerRegistryId string
+
+@description('Login server of the Azure Container Registry that stores runtime images.')
+param containerRegistryLoginServer string
+
 @description('Common resource tags.')
 param tags object
 
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: logAnalyticsWorkspaceName
 }
+
+resource containerRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
+  name: last(split(containerRegistryId, '/'))
+}
+
+var acrPullRoleDefinitionId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: containerEnvironmentName
@@ -86,6 +104,12 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
     managedEnvironmentId: environment.id
     configuration: {
       activeRevisionsMode: 'Single'
+      registries: [
+        {
+          server: containerRegistryLoginServer
+          identity: 'system'
+        }
+      ]
       ingress: {
         allowInsecure: false
         external: true
@@ -127,6 +151,80 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
         maxReplicas: 3
       }
     }
+  }
+}
+
+var backendUrl = empty(backend.properties.configuration.ingress.fqdn) ? '' : 'https://${backend.properties.configuration.ingress.fqdn}'
+
+resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
+  name: frontendAppName
+  location: location
+  tags: tags
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      registries: [
+        {
+          server: containerRegistryLoginServer
+          identity: 'system'
+        }
+      ]
+      ingress: {
+        allowInsecure: false
+        external: true
+        targetPort: 7860
+        transport: 'auto'
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'gradio'
+          image: frontendImage
+          env: [
+            {
+              name: 'API_BASE_URL'
+              value: backendUrl
+            }
+          ]
+          resources: {
+            cpu: json('0.5')
+            memory: '1Gi'
+          }
+        }
+      ]
+      scale: {
+        minReplicas: 1
+        maxReplicas: 3
+      }
+    }
+  }
+  dependsOn: [
+    backend
+  ]
+}
+
+resource backendAcrPullRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(containerRegistry.id, backend.id, acrPullRoleDefinitionId)
+  scope: containerRegistry
+  properties: {
+    roleDefinitionId: acrPullRoleDefinitionId
+    principalId: backend.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource frontendAcrPullRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(containerRegistry.id, frontend.id, acrPullRoleDefinitionId)
+  scope: containerRegistry
+  properties: {
+    roleDefinitionId: acrPullRoleDefinitionId
+    principalId: frontend.identity.principalId
+    principalType: 'ServicePrincipal'
   }
 }
 
@@ -217,5 +315,5 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
 }
 
 output backendUrl string = empty(backend.properties.configuration.ingress.fqdn) ? '' : 'https://${backend.properties.configuration.ingress.fqdn}'
+output frontendUrl string = empty(frontend.properties.configuration.ingress.fqdn) ? '' : 'https://${frontend.properties.configuration.ingress.fqdn}'
 output defaultDomain string = environment.properties.defaultDomain
-

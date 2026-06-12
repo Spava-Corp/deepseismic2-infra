@@ -44,6 +44,9 @@ param enableContainerRegistryPrivateEndpoint bool = false
 @description('Backend container image. Public image default keeps the first deployment cheap and working.')
 param backendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
+@description('Frontend container image. Public image default keeps the first deployment cheap and working.')
+param frontendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
+
 @description('Preprocessing job image.')
 param preprocessJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
@@ -61,6 +64,7 @@ var searchServiceName = 'srch-${projectName}-${environment}-${uniqueSuffix}'
 var openAiAccountName = 'aoai-${projectName}-${environment}-${uniqueSuffix}'
 var containerEnvName = 'cae-${projectName}-${environment}'
 var backendAppName = 'ca-${projectName}-api-${environment}'
+var frontendAppName = 'ca-${projectName}-ui-${environment}'
 var preprocessJobName = 'job-${projectName}-preprocess-${environment}'
 var inferenceJobName = 'job-${projectName}-inference-${environment}'
 var amlWorkspaceName = 'mlw-${projectName}-${environment}-${uniqueSuffix}'
@@ -146,6 +150,7 @@ module compute 'modules/compute.bicep' = {
     location: location
     containerEnvironmentName: containerEnvName
     backendAppName: backendAppName
+    frontendAppName: frontendAppName
     preprocessJobName: preprocessJobName
     inferenceJobName: inferenceJobName
     logAnalyticsWorkspaceName: logAnalyticsName
@@ -153,11 +158,14 @@ module compute 'modules/compute.bicep' = {
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
     containerAppsInfrastructureSubnetId: networking.outputs.containerAppsSubnetId
     backendImage: backendImage
+    frontendImage: frontendImage
     preprocessJobImage: preprocessJobImage
     inferenceJobImage: inferenceJobImage
     storageAccountName: storage.outputs.storageAccountName
     aiSearchEndpoint: aiSearch.outputs.endpoint
     openAiEndpoint: openAi.outputs.endpoint
+    containerRegistryId: containerRegistry.outputs.registryId
+    containerRegistryLoginServer: containerRegistry.outputs.loginServer
     tags: tags
   }
 }
@@ -204,6 +212,7 @@ output storageAccountName string = storage.outputs.storageAccountName
 output storageBlobEndpoint string = storage.outputs.blobEndpoint
 output storageDfsEndpoint string = storage.outputs.dfsEndpoint
 output fastApiUrl string = compute.outputs.backendUrl
+output frontendUrl string = compute.outputs.frontendUrl
 output containerAppsEnvironmentDefaultDomain string = compute.outputs.defaultDomain
 output amlWorkspaceName string = ml.outputs.workspaceName
 output aiSearchEndpoint string = aiSearch.outputs.endpoint
@@ -214,4 +223,3 @@ output containerRegistryLoginServer string = containerRegistry.outputs.loginServ
 output virtualNetworkId string = networking.outputs.virtualNetworkId
 output containerAppsSubnetId string = networking.outputs.containerAppsSubnetId
 output privateEndpointsSubnetId string = networking.outputs.privateEndpointsSubnetId
-
