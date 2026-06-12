@@ -130,6 +130,10 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'AZURE_OPENAI_ENDPOINT'
               value: openAiEndpoint
             }
+            {
+              name: 'AZURE_PROJECT_ENDPOINT'
+              value: openAiEndpoint
+            }
           ]
           resources: {
             cpu: json('0.5')
