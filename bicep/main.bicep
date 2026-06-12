@@ -164,7 +164,6 @@ module compute 'modules/compute.bicep' = {
     storageAccountName: storage.outputs.storageAccountName
     aiSearchEndpoint: aiSearch.outputs.endpoint
     openAiEndpoint: openAi.outputs.endpoint
-    containerRegistryId: containerRegistry.outputs.registryId
     containerRegistryLoginServer: containerRegistry.outputs.loginServer
     tags: tags
   }

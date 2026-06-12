@@ -10,9 +10,10 @@
 - `searchSkuName=basic`
 - `openAiLocation=eastus2`
 - tags for project, environment, owner, and cost center
+- digest-pinned `backendImage` and `frontendImage` overrides can be set per environment
 
 ## Notes
 
 - Switch `searchSkuName` to `free` only if the target region allows it.
 - Keep `openAiLocation` separate from the main region if model availability forces a split-region deployment.
-- The main template also accepts image overrides for Container Apps and job containers.
+- The main template accepts image overrides for the API, UI, and job containers; pin ACR images by digest in the environment parameter file when promoting a build.
