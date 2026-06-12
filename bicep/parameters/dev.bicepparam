@@ -10,8 +10,8 @@ param vnetAddressSpace = '10.0.0.0/16'
 param containerAppsSubnetPrefix = '10.0.0.0/23'
 param privateEndpointsSubnetPrefix = '10.0.2.0/24'
 param enableContainerRegistryPrivateEndpoint = false
-param backendImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:18226f6080be4e08752291a43f3fe96a4dded7c7c75b3bfc1ace1de22ec829ac'
-param frontendImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-ui@sha256:142c597d479e2692cb48916fedfc9adb4dc0d1e001cf39deabb56456ba6a6db3'
+param backendImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:9b601836d1fecc2c2aed7a2157b3a787ed1ddfd94b4e2c7d21d6ea2a890c0a4b'
+param frontendImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-ui@sha256:638e72b31a8aa6019153be0e8147b576118ebd9e6c3f5bdcfc6ecddcc85e556a'
 param tags = {
   project: 'deepseismic2'
   environment: 'dev'

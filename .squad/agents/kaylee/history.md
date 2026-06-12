@@ -12,6 +12,7 @@
 - Runtime image rollout is now threaded through `bicep\main.bicep` with `backendImage`, `frontendImage`, `containerRegistryId`, and `containerRegistryLoginServer`, and the API/UI apps authenticate to ACR with system-assigned identities plus `AcrPull`.
 - The Gradio frontend app name pattern is `ca-${projectName}-ui-${environment}`, its container name is `gradio`, and `API_BASE_URL` should be derived inside `bicep\modules\compute.bicep` from the backend ingress FQDN instead of hardcoding.
 - `bicep\parameters\dev.bicepparam` is the expected place to pin dev API/UI image digests for deployments and post-deploy checks rely on `frontendUrl` and `fastApiUrl` outputs from `bicep\main.bicep`.
+- When `az acr build` hits Docker Hub anonymous pull limits or Windows Azure CLI log encoding issues, importing `python:3.11-slim` into `acrdeepseismic2devmx5otn` as `cache/python:3.11-slim` and pointing the temp app clone Dockerfiles at that cached base keeps rebuilds moving without changing infra source.
 
 ## Team Coordination
 
