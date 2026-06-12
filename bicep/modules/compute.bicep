@@ -186,6 +186,10 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
               value: backendUrl
             }
             {
+              name: 'BACKEND_URL'
+              value: backendUrl
+            }
+            {
               name: 'AZURE_PROJECT_ENDPOINT'
               value: openAiEndpoint
             }
