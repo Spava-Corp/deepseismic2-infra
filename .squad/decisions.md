@@ -88,6 +88,29 @@ Keep runtime image authentication in compute.bicep by configuring Container Apps
 **Cross-repo Dependencies:**
 App team (x3nc0n/deepseismic2) needs to update viewer to read Zarr from ADLS using adlfs/azure-storage-blob + DefaultAzureCredential. This is Phase 2 work.
 
+---
+
+### 2026-06-24: Issue #8 Contract Reconciliation (App PR #4)
+**By:** Mal (Lead)  
+**Status:** Reconciled
+
+**Context:** App team (x3nc0n/deepseismic2) implemented Option B in PR #4 with concrete env-var contract for Streamlit viewer.
+
+**Findings:**
+- All required containers exist (`raw`, `staged`, `results`) — no new infra needed
+- App's baked prefix layout (`volve/synthetic.zarr`, `volve/fault_prob.zarr`) matches provisioned layout
+- `STORAGE_ACCOUNT_NAME` already wired in compute.bicep (lines 200–203)
+- **Missing:** `DEEPSEISMIC_DATA_BACKEND=azure` to enable ADLS mode
+
+**Updated Kaylee Work Items:**
+1. Add `DEEPSEISMIC_DATA_BACKEND=azure` to frontend Container App env vars (compute.bicep)
+2. Add RBAC role assignments (new rbac.bicep or inline):
+   - Frontend: `Storage Blob Data Reader` on storage account
+   - Jobs (inferenceJob, preprocessJob): `Storage Blob Data Contributor` on storage account
+3. When bakeJob is added, configure to write to `results/volve/` prefix
+
+**Outcome:** Only env var + RBAC needed; no container/prefix override vars required.
+
 ## Governance
 
 - All meaningful changes require team consensus
