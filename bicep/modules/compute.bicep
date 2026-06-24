@@ -301,10 +301,6 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
               name: 'AZURE_OPENAI_ENDPOINT'
               value: openAiEndpoint
             }
-            {
-              name: 'APPINSIGHTS_CONNECTION_STRING'
-              value: appInsightsConnectionString
-            }
           ]
           resources: {
             cpu: json('2.0')
