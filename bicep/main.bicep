@@ -53,6 +53,9 @@ param preprocessJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-hel
 @description('Inference job image placeholder.')
 param inferenceJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
+@description('Bake job image placeholder.')
+param bakeJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
+
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().name, projectName, environment), 0, 6)
 var compactName = toLower('${projectName}${environment}${uniqueSuffix}')
 var storageAccountName = 'st${compactName}'
@@ -67,6 +70,7 @@ var backendAppName = 'ca-${projectName}-api-${environment}'
 var frontendAppName = 'ca-${projectName}-ui-${environment}'
 var preprocessJobName = 'job-${projectName}-preprocess-${environment}'
 var inferenceJobName = 'job-${projectName}-inference-${environment}'
+var bakeJobName = 'job-${projectName}-bake-${environment}'
 var amlWorkspaceName = 'mlw-${projectName}-${environment}-${uniqueSuffix}'
 var virtualNetworkName = 'vnet-${projectName}-${environment}'
 var storagePrivateEndpointName = 'pe-${projectName}-${environment}-storage'
@@ -153,6 +157,7 @@ module compute 'modules/compute.bicep' = {
     frontendAppName: frontendAppName
     preprocessJobName: preprocessJobName
     inferenceJobName: inferenceJobName
+    bakeJobName: bakeJobName
     logAnalyticsWorkspaceName: logAnalyticsName
     logAnalyticsWorkspaceCustomerId: monitoring.outputs.logAnalyticsWorkspaceCustomerId
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
@@ -161,11 +166,23 @@ module compute 'modules/compute.bicep' = {
     frontendImage: frontendImage
     preprocessJobImage: preprocessJobImage
     inferenceJobImage: inferenceJobImage
+    bakeJobImage: bakeJobImage
     storageAccountName: storage.outputs.storageAccountName
     aiSearchEndpoint: aiSearch.outputs.endpoint
     openAiEndpoint: openAi.outputs.endpoint
     containerRegistryLoginServer: containerRegistry.outputs.loginServer
     tags: tags
+  }
+}
+
+module rbac 'modules/rbac.bicep' = {
+  name: 'rbac'
+  params: {
+    storageAccountId: storage.outputs.storageAccountId
+    frontendPrincipalId: compute.outputs.frontendPrincipalId
+    preprocessJobPrincipalId: compute.outputs.preprocessJobPrincipalId
+    inferenceJobPrincipalId: compute.outputs.inferenceJobPrincipalId
+    bakeJobPrincipalId: compute.outputs.bakeJobPrincipalId
   }
 }
 

@@ -16,4 +16,4 @@
 
 - Switch `searchSkuName` to `free` only if the target region allows it.
 - Keep `openAiLocation` separate from the main region if model availability forces a split-region deployment.
-- The main template accepts image overrides for the API, UI, and job containers; pin ACR images by digest in the environment parameter file when promoting a build.
+- The main template accepts image overrides for the API, UI, and job containers (preprocess/inference/bake); pin ACR images by digest in the environment parameter file when promoting a build.
