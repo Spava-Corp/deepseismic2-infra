@@ -36,6 +36,58 @@
 **ACR UI Plumbing Implementation Note (Kaylee):**
 Keep runtime image authentication in compute.bicep by configuring Container Apps registries using system-assigned identities with `AcrPull` grants. Derive Gradio `API_BASE_URL` from backend Container App ingress FQDN. Export both URLs from deployment entrypoint for post-deploy validation.
 
+### 2026-06-12: Issue #1 Review & Approval
+**By:** Wash (Reviewer)
+
+**Decision:** APPROVE
+
+**Rationale:**
+- `bicep/modules/compute.bicep` correctly adds system-assigned managed identity ACR auth, AcrPull role assignments, and the new Gradio frontend app on port 7860.
+- `API_BASE_URL` is derived from the backend ingress FQDN and creates an implicit deployment dependency; the explicit `dependsOn` is redundant but not harmful.
+- `bicep/main.bicep` threads the new parameters and output correctly.
+- `bicep/parameters/dev.bicepparam` matches the requested SHA-pinned API and UI images exactly, with no unrelated parameter churn.
+
+**Follow-up:** Optional cleanup for Kaylee: remove the unnecessary explicit `dependsOn` on the frontend app to satisfy the Bicep linter warning.
+
+---
+
+### 2026-06-12: ACR Build Base Image Cache Workaround (Issue #6)
+**By:** Kaylee
+
+**Context:** Issue #6 required fresh `az acr build` runs for the app and UI images, but rebuilds hit Docker Hub anonymous pull rate limits on `python:3.11-slim` and Windows Azure CLI log streaming threw encoding errors.
+
+**Decision:** Import `mcr.microsoft.com/mirror/docker/library/python:3.11-slim` into `acrdeepseismic2devmx5otn` as `cache/python:3.11-slim` and retarget only the temp cloned app Dockerfiles to that cached base before running the requested ACR builds.
+
+**Rationale:** This preserved the requested ACR rebuild flow, avoided changing infra source files, and unblocked image publication despite upstream registry throttling.
+
+**Follow-up:** If rebuilds become routine, move the app build definition to a first-party mirrored base image or an internal cached base by default.
+
+---
+
+### 2026-06-24: Issue #8 Triage — Hosted Demo Artifacts (ADLS vs. Volume Mounts)
+**By:** Mal (Lead)  
+**Status:** Approved
+
+**Decision:** Option B (ADLS-backed artifacts) rather than Option A (volume mounts).
+
+**Rationale:**
+1. **No volume mounts exist in the current IaC** — Adding Azure Files would require new infra (file share, SMB secrets, environment-level storage definitions) with no precedent.
+2. **ADLS infrastructure already provisioned** — `staged`, `results`, `features` containers exist. All container apps have `STORAGE_ACCOUNT_NAME`.
+3. **Existing job pattern supports ADLS** — `inferenceJob` uses `STORAGE_ACCOUNT_NAME` for blob I/O.
+4. **Lower operational complexity** — Blob storage is the standard pattern; volume mounts would create maintenance burden.
+
+**Assignment:**
+- Owner: Kaylee (squad:kaylee label)
+- Priority: P1 (demo blocker, not production outage)
+
+**Key Work Items:**
+1. Add `bakeJob` resource to compute.bicep (manual trigger, follows inferenceJob pattern)
+2. Verify/add role assignment — frontend system-assigned identity needs `Storage Blob Data Reader`
+3. Optional: Add `bakeJobImage` parameter plumbing
+
+**Cross-repo Dependencies:**
+App team (x3nc0n/deepseismic2) needs to update viewer to read Zarr from ADLS using adlfs/azure-storage-blob + DefaultAzureCredential. This is Phase 2 work.
+
 ## Governance
 
 - All meaningful changes require team consensus

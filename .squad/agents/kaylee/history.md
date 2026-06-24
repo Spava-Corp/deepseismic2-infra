@@ -17,3 +17,5 @@
 ## Team Coordination
 
 **2026-06-12T17:04:00Z** — Scribe merged issue #1 triage and Kaylee's implementation notes into `decisions.md`. Orchestration logs created documenting completion of all 4 work items (UI app, ACR pull auth, parameter plumbing, API_BASE_URL derivation, dev.bicepparam updates). Bicep build/lint/validate passed. Handoff to Wash for validation phase.
+
+**2026-06-24T19:37:41Z** — Mal triaged issue #8 (hosted demo artifacts). Decision: Option B (ADLS-backed artifacts) over volume mounts. Grounded in existing ADLS containers (staged, results, features) and app-level STORAGE_ACCOUNT_NAME config. Work assigned to Kaylee (P1): add bakeJob to compute.bicep, verify Storage Blob Data Reader role on frontend identity.
