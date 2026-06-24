@@ -14,6 +14,10 @@
 - `bicep\parameters\dev.bicepparam` is the expected place to pin dev API/UI image digests for deployments and post-deploy checks rely on `frontendUrl` and `fastApiUrl` outputs from `bicep\main.bicep`.
 - When `az acr build` hits Docker Hub anonymous pull limits or Windows Azure CLI log encoding issues, importing `python:3.11-slim` into `acrdeepseismic2devmx5otn` as `cache/python:3.11-slim` and pointing the temp app clone Dockerfiles at that cached base keeps rebuilds moving without changing infra source.
 
+## Learnings (continued)
+
+- **Deploy SP needs Role Based Access Control Administrator when Bicep creates roleAssignments.** Root cause of run 28128584023 failure: `bicep/modules/rbac.bicep` (added in PR #9 for issue #8 ADLS RBAC work) creates 4 `Microsoft.Authorization/roleAssignments` resources scoped to the storage account (`stdeepseismic2devmx5otn`) inside `rg-deepseismic2-dev`. The deploy SP (`c0f8781f-9917-4f68-bcd4-bab304acdf17`) held only Contributor at subscription scope, which cannot write role assignments. Fix: grant "Role Based Access Control Administrator" at resource-group scope (not subscription). Grant command used on 2026-06-24: `az role assignment create --assignee-object-id c0f8781f-9917-4f68-bcd4-bab304acdf17 --assignee-principal-type ServicePrincipal --role "Role Based Access Control Administrator" --scope /subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev`. Deployment run 28132648935 (workflow_dispatch, post-grant) succeeded in 3m47s with no authorization errors.
+
 ## Team Coordination
 
 **2026-06-12T17:04:00Z** — Scribe merged issue #1 triage and Kaylee's implementation notes into `decisions.md`. Orchestration logs created documenting completion of all 4 work items (UI app, ACR pull auth, parameter plumbing, API_BASE_URL derivation, dev.bicepparam updates). Bicep build/lint/validate passed. Handoff to Wash for validation phase.

@@ -111,6 +111,30 @@ App team (x3nc0n/deepseismic2) needs to update viewer to read Zarr from ADLS usi
 
 **Outcome:** Only env var + RBAC needed; no container/prefix override vars required.
 
+### 2026-06-24: Deploy SP — Role Based Access Control Administrator Grant
+**By:** Kaylee (Infra Dev)  
+**Status:** Implemented
+
+**Context:** PR #9 merged `bicep/modules/rbac.bicep` (issue #8 ADLS RBAC work) which creates 4 `Microsoft.Authorization/roleAssignments` resources scoped to storage account `stdeepseismic2devmx5otn` inside `rg-deepseismic2-dev`. The deploy SP held only Contributor at subscription scope — Contributor cannot write role assignments. Deployment run 28128584023 failed with `AuthorizationFailed` on all 4 assignments.
+
+**Decision:** Grant deploy SP (`c0f8781f-9917-4f68-bcd4-bab304acdf17`) the **"Role Based Access Control Administrator"** role scoped to `rg-deepseismic2-dev` (resource group scope, not subscription).
+
+```bash
+az role assignment create \
+  --assignee-object-id c0f8781f-9917-4f68-bcd4-bab304acdf17 \
+  --assignee-principal-type ServicePrincipal \
+  --role "Role Based Access Control Administrator" \
+  --scope /subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev
+```
+
+**Why RG scope, not subscription:** All `rbac.bicep` role assignments target the storage account inside `rg-deepseismic2-dev`. No Bicep module assigns roles at subscription scope, so there is no justification for a broader grant.
+
+**Why RBAC Administrator over Owner/UAA:** Grants only `Microsoft.Authorization/roleAssignments/*`. Owner and User Access Administrator both allow self-elevation, which is unnecessarily powerful for a CI/CD identity.
+
+**Outcome:** Deployment run 28132648935 (workflow_dispatch, 2026-06-24) succeeded in 3m47s.
+
+---
+
 ## Governance
 
 - All meaningful changes require team consensus
