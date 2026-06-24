@@ -17,7 +17,7 @@ The application code lives in [`x3nc0n/deepseismic2`](https://github.com/x3nc0n/
 ## Managed resources
 
 - **Storage:** ADLS Gen2 on Standard_LRS with raw/staged/features/results/catalog containers
-- **Compute:** Azure Container Apps environment, FastAPI app, and manual jobs for preprocessing/inference
+- **Compute:** Azure Container Apps environment, FastAPI app, and manual jobs for preprocessing/inference/bake
 - **ML:** Azure ML workspace plus a scale-to-zero NC6s v3 compute cluster placeholder
 - **Search:** Azure AI Search on Basic by default, with Free supported if available in-region
 - **LLM:** Azure OpenAI account with chat + embeddings deployments

@@ -16,6 +16,9 @@ param preprocessJobName string
 @description('Manual inference job name.')
 param inferenceJobName string
 
+@description('Manual bake job name.')
+param bakeJobName string
+
 @description('Log Analytics workspace name.')
 param logAnalyticsWorkspaceName string
 
@@ -39,6 +42,9 @@ param preprocessJobImage string
 
 @description('Image used for inference jobs.')
 param inferenceJobImage string
+
+@description('Image used for bake jobs.')
+param bakeJobImage string
 
 @description('Storage account name for environment variables.')
 param storageAccountName string
@@ -201,6 +207,10 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'STORAGE_ACCOUNT_NAME'
               value: storageAccountName
             }
+            {
+              name: 'DEEPSEISMIC_DATA_BACKEND'
+              value: 'azure'
+            }
           ]
           resources: {
             cpu: json('0.5')
@@ -291,6 +301,53 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
               name: 'AZURE_OPENAI_ENDPOINT'
               value: openAiEndpoint
             }
+            {
+              name: 'APPINSIGHTS_CONNECTION_STRING'
+              value: appInsightsConnectionString
+            }
+          ]
+          resources: {
+            cpu: json('2.0')
+            memory: '4Gi'
+          }
+        }
+      ]
+    }
+  }
+}
+
+resource bakeJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: bakeJobName
+  location: location
+  tags: tags
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    environmentId: environment.id
+    configuration: {
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      triggerType: 'Manual'
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'bake'
+          image: bakeJobImage
+          env: [
+            {
+              name: 'STORAGE_ACCOUNT_NAME'
+              value: storageAccountName
+            }
+            {
+              name: 'APPINSIGHTS_CONNECTION_STRING'
+              value: appInsightsConnectionString
+            }
           ]
           resources: {
             cpu: json('2.0')
@@ -305,3 +362,7 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
 output backendUrl string = empty(backend.properties.configuration.ingress.fqdn) ? '' : 'https://${backend.properties.configuration.ingress.fqdn}'
 output frontendUrl string = empty(frontend.properties.configuration.ingress.fqdn) ? '' : 'https://${frontend.properties.configuration.ingress.fqdn}'
 output defaultDomain string = environment.properties.defaultDomain
+output frontendPrincipalId string = frontend.identity.principalId
+output preprocessJobPrincipalId string = preprocessJob.identity.principalId
+output inferenceJobPrincipalId string = inferenceJob.identity.principalId
+output bakeJobPrincipalId string = bakeJob.identity.principalId
