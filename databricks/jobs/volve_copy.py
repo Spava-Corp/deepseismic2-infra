@@ -12,6 +12,8 @@
 # COMMAND ----------
 
 from fnmatch import fnmatch
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.parse import urlparse
 from typing import Iterable
 
 result_lines = []
@@ -29,6 +31,7 @@ dbutils.widgets.dropdown("dry_run", "true", ["true", "false"], "Dry run")
 dbutils.widgets.text("storage_account", "stdeepseismic2devmx5otn", "Storage account")
 dbutils.widgets.text("secret_scope", "deepseismic2", "Secret scope")
 dbutils.widgets.text("secret_key", "storage-account-key", "Secret key")
+dbutils.widgets.text("copy_workers", "8", "Fallback Azure SDK copy workers")
 
 source_volume_path = dbutils.widgets.get("source_volume_path").rstrip("/")
 target_wasbs_url = dbutils.widgets.get("target_wasbs_url").rstrip("/")
@@ -37,6 +40,7 @@ dry_run = dbutils.widgets.get("dry_run").lower() == "true"
 storage_account = dbutils.widgets.get("storage_account")
 secret_scope = dbutils.widgets.get("secret_scope")
 secret_key = dbutils.widgets.get("secret_key")
+copy_workers = int(dbutils.widgets.get("copy_workers") or "8")
 
 if dry_run:
     record("DRY RUN: skipping target storage credential configuration.")
@@ -46,8 +50,11 @@ else:
     try:
         spark.conf.set(storage_conf_key, storage_account_key)
     except Exception as exc:
-        record(f"WARN: spark.conf.set was unavailable; falling back to Hadoop configuration: {exc}")
-        spark.sparkContext._jsc.hadoopConfiguration().set(storage_conf_key, storage_account_key)
+        record(f"WARN: spark.conf.set was unavailable: {exc}")
+        try:
+            spark.sparkContext._jsc.hadoopConfiguration().set(storage_conf_key, storage_account_key)
+        except Exception as hadoop_exc:
+            record(f"WARN: Hadoop configuration was unavailable; Azure SDK fallback will be used if needed: {hadoop_exc}")
 
 record("Volve copy parameters")
 record(f"  source_volume_path: {source_volume_path}")
@@ -56,6 +63,7 @@ record(f"  subset_glob:         {subset_glob}")
 record(f"  dry_run:             {dry_run}")
 record(f"  storage_account:     {storage_account}")
 record(f"  secret_scope/key:    {secret_scope}/{secret_key}")
+record(f"  copy_workers:        {copy_workers}")
 
 # COMMAND ----------
 
@@ -146,11 +154,60 @@ if dry_run:
 else:
     if not matched_files:
         raise RuntimeError("No files matched the requested subset_glob; refusing to run an empty copy.")
+
+    def sdk_copy_files(files: list[tuple[str, str, int]]) -> None:
+        try:
+            from azure.storage.blob import BlobServiceClient
+        except ImportError:
+            import subprocess
+            import sys
+            subprocess.check_call([sys.executable, "-m", "pip", "install", "azure-storage-blob"])
+            from azure.storage.blob import BlobServiceClient
+
+        parsed = urlparse(target_wasbs_url.replace("wasbs://", "https://", 1))
+        container = parsed.username
+        account_host = parsed.hostname
+        target_prefix = parsed.path.strip("/")
+        service = BlobServiceClient(
+            account_url=f"https://{account_host}",
+            credential=storage_account_key,
+        )
+        container_client = service.get_container_client(container)
+
+        def copy_one(item: tuple[str, str, int]) -> tuple[str, int]:
+            source_path, relative_path, size = item
+            blob_name = f"{target_prefix}/{relative_path}" if target_prefix else relative_path
+            with open(source_path, "rb") as data:
+                container_client.upload_blob(
+                    name=blob_name,
+                    data=data,
+                    overwrite=True,
+                    max_concurrency=4,
+                    length=size,
+                )
+            return relative_path, size
+
+        copied_count = 0
+        copied_bytes = 0
+        with ThreadPoolExecutor(max_workers=copy_workers) as executor:
+            futures = [executor.submit(copy_one, item) for item in files]
+            for future in as_completed(futures):
+                relative_path, size = future.result()
+                copied_count += 1
+                copied_bytes += size
+                if copied_count <= 25 or copied_count % 25 == 0 or copied_count == len(files):
+                    record(f"SDK COPIED {copied_count:,}/{len(files):,}: {relative_path} ({size:,} bytes)")
+        record(f"SDK copy complete: {copied_count:,} files, {copied_bytes:,} bytes")
+
     if recursive_root:
         source_path = f"{source_volume_path}/{recursive_root}"
         destination_path = f"{target_wasbs_url}/{recursive_root}"
         record(f"BULK COPY {source_path} -> {destination_path} (recursive)")
-        dbutils.fs.cp(source_path, destination_path, recurse=True)
+        try:
+            dbutils.fs.cp(source_path, destination_path, recurse=True)
+        except Exception as exc:
+            record(f"WARN: recursive dbutils.fs.cp failed; falling back to Azure SDK per-file upload: {exc}")
+            sdk_copy_files(matched_files)
     else:
         failures = []
         for index, (source_path, relative_path, size) in enumerate(matched_files, start=1):
