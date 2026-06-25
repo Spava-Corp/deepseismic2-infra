@@ -202,12 +202,8 @@ else:
     if recursive_root:
         source_path = f"{source_volume_path}/{recursive_root}"
         destination_path = f"{target_wasbs_url}/{recursive_root}"
-        record(f"BULK COPY {source_path} -> {destination_path} (recursive)")
-        try:
-            dbutils.fs.cp(source_path, destination_path, recurse=True)
-        except Exception as exc:
-            record(f"WARN: recursive dbutils.fs.cp failed; falling back to Azure SDK per-file upload: {exc}")
-            sdk_copy_files(matched_files)
+        record(f"SDK BULK COPY {source_path} -> {destination_path} ({len(matched_files):,} files)")
+        sdk_copy_files(matched_files)
     else:
         failures = []
         for index, (source_path, relative_path, size) in enumerate(matched_files, start=1):
