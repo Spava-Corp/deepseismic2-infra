@@ -32,6 +32,7 @@ dbutils.widgets.text("source_volume_path", "/Volumes/equinor_asa_volve_data_vill
 dbutils.widgets.text("target_wasbs_url", "wasbs://raw@stdeepseismic2devmx5otn.blob.core.windows.net/volve", "Target WASBS URL")
 dbutils.widgets.text("subset_glob", "Seismic/**/*.segy", "Relative glob to copy; use **/* for everything")
 dbutils.widgets.dropdown("dry_run", "true", ["true", "false"], "Dry run")
+dbutils.widgets.dropdown("force_copy", "false", ["true", "false"], "Copy even when dry_run is true")
 dbutils.widgets.text("storage_account", "stdeepseismic2devmx5otn", "Storage account")
 dbutils.widgets.text("secret_scope", "deepseismic2", "Secret scope")
 dbutils.widgets.text("secret_key", "storage-account-key", "Secret key")
@@ -41,7 +42,9 @@ dbutils.widgets.text("copy_workers", "8", "Fallback Azure SDK copy workers")
 source_volume_path = dbutils.widgets.get("source_volume_path").rstrip("/")
 target_wasbs_url = dbutils.widgets.get("target_wasbs_url").rstrip("/")
 subset_glob = dbutils.widgets.get("subset_glob").strip() or "**/*"
-dry_run = dbutils.widgets.get("dry_run").lower() == "true"
+dry_run_param = dbutils.widgets.get("dry_run").lower() == "true"
+force_copy = dbutils.widgets.get("force_copy").lower() == "true"
+dry_run = dry_run_param and not force_copy
 storage_account = dbutils.widgets.get("storage_account")
 secret_scope = dbutils.widgets.get("secret_scope")
 secret_key = dbutils.widgets.get("secret_key")
@@ -67,6 +70,7 @@ record(f"  source_volume_path: {source_volume_path}")
 record(f"  target_wasbs_url:    {target_wasbs_url}")
 record(f"  subset_glob:         {subset_glob}")
 record(f"  dry_run:             {dry_run}")
+record(f"  force_copy:          {force_copy}")
 record(f"  storage_account:     {storage_account}")
 record(f"  secret_scope/key:    {secret_scope}/{secret_key}")
 record(f"  copy_workers:        {copy_workers}")
