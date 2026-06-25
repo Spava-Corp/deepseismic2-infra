@@ -55,15 +55,7 @@ if dry_run:
     record("DRY RUN: skipping target storage credential configuration.")
 else:
     storage_account_key = storage_account_key_value or dbutils.secrets.get(scope=secret_scope, key=secret_key)
-    storage_conf_key = f"fs.azure.account.key.{storage_account}.blob.core.windows.net"
-    try:
-        spark.conf.set(storage_conf_key, storage_account_key)
-    except Exception as exc:
-        record(f"WARN: spark.conf.set was unavailable: {exc}")
-        try:
-            spark.sparkContext._jsc.hadoopConfiguration().set(storage_conf_key, storage_account_key)
-        except Exception as hadoop_exc:
-            record(f"WARN: Hadoop configuration was unavailable; Azure SDK fallback will be used if needed: {hadoop_exc}")
+    record("Using Blob REST upload; skipping Spark/Hadoop storage credential configuration.")
 
 record("Volve copy parameters")
 record(f"  source_volume_path: {source_volume_path}")
