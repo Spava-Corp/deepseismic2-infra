@@ -1,0 +1,117 @@
+# Databricks notebook source
+# MAGIC %md
+# MAGIC # Volve SEG-Y cloud-to-cloud copy
+# MAGIC
+# MAGIC Prerequisites:
+# MAGIC - User `x3nc0n` has installed the Databricks Marketplace listing **Equinor Volve Data Village** into Unity Catalog.
+# MAGIC - Catalog/schema/volume path exists, e.g. `/Volumes/equinor_asa_volve_data_village/public/volve`.
+# MAGIC - Secret scope `deepseismic2` contains key `storage-account-key` for `stdeepseismic2devmx5otn`.
+# MAGIC - Storage network gate is open for the Databricks managed-VNet NAT IP, or a private route exists.
+# MAGIC - Destination storage has HNS disabled, so this job intentionally uses `wasbs://`, not `abfss://`.
+
+# COMMAND ----------
+
+from fnmatch import fnmatch
+from typing import Iterable
+
+# PARAMS. Override these with Databricks widgets/job parameters on execution day.
+dbutils.widgets.text("source_volume_path", "/Volumes/equinor_asa_volve_data_village/public/volve", "Source UC volume path")
+dbutils.widgets.text("target_wasbs_url", "wasbs://raw@stdeepseismic2devmx5otn.blob.core.windows.net/volve", "Target WASBS URL")
+dbutils.widgets.text("subset_glob", "Seismic/**/*.segy", "Relative glob to copy; use **/* for everything")
+dbutils.widgets.dropdown("dry_run", "true", ["true", "false"], "Dry run")
+dbutils.widgets.text("storage_account", "stdeepseismic2devmx5otn", "Storage account")
+dbutils.widgets.text("secret_scope", "deepseismic2", "Secret scope")
+dbutils.widgets.text("secret_key", "storage-account-key", "Secret key")
+
+source_volume_path = dbutils.widgets.get("source_volume_path").rstrip("/")
+target_wasbs_url = dbutils.widgets.get("target_wasbs_url").rstrip("/")
+subset_glob = dbutils.widgets.get("subset_glob").strip() or "**/*"
+dry_run = dbutils.widgets.get("dry_run").lower() == "true"
+storage_account = dbutils.widgets.get("storage_account")
+secret_scope = dbutils.widgets.get("secret_scope")
+secret_key = dbutils.widgets.get("secret_key")
+
+spark.conf.set(
+    f"fs.azure.account.key.{storage_account}.blob.core.windows.net",
+    dbutils.secrets.get(scope=secret_scope, key=secret_key),
+)
+
+print("Volve copy parameters")
+print(f"  source_volume_path: {source_volume_path}")
+print(f"  target_wasbs_url:    {target_wasbs_url}")
+print(f"  subset_glob:         {subset_glob}")
+print(f"  dry_run:             {dry_run}")
+print(f"  storage_account:     {storage_account}")
+print(f"  secret_scope/key:    {secret_scope}/{secret_key}")
+
+# COMMAND ----------
+
+GB = 1024 ** 3
+TB = 1024 ** 4
+
+
+def walk_files(root: str) -> Iterable[object]:
+    stack = [root.rstrip("/")]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = dbutils.fs.ls(current)
+        except Exception as exc:
+            print(f"WARN: unable to list {current}: {exc}")
+            continue
+        for entry in entries:
+            if entry.isDir():
+                stack.append(entry.path.rstrip("/"))
+            else:
+                yield entry
+
+
+def summarize_tree(path: str) -> tuple[int, int]:
+    count = 0
+    size = 0
+    for file_info in walk_files(path):
+        count += 1
+        size += int(file_info.size)
+    print(f"SIZE {path}: {count:,} files, {size:,} bytes ({size / GB:,.2f} GiB, {size / TB:,.2f} TiB)")
+    return count, size
+
+print("Sizing pre-step; capture this output for cost/scope actuals.")
+for candidate in (
+    source_volume_path,
+    f"{source_volume_path}/Seismic",
+    source_volume_path.rstrip("/").removesuffix("/volve") + "/volvezipfiles",
+):
+    summarize_tree(candidate)
+
+# COMMAND ----------
+
+matched_files = []
+for file_info in walk_files(source_volume_path):
+    relative_path = file_info.path[len(source_volume_path):].lstrip("/")
+    if fnmatch(relative_path, subset_glob):
+        matched_files.append((file_info.path, relative_path, int(file_info.size)))
+
+matched_size = sum(size for _, _, size in matched_files)
+print(f"Matched copy set: {len(matched_files):,} files, {matched_size:,} bytes ({matched_size / GB:,.2f} GiB, {matched_size / TB:,.2f} TiB)")
+for source_path, relative_path, size in matched_files[:25]:
+    print(f"  {relative_path} ({size:,} bytes)")
+if len(matched_files) > 25:
+    print(f"  ... {len(matched_files) - 25:,} more files")
+
+if dry_run:
+    print("DRY RUN: no files copied. Re-run with dry_run=false after Marketplace share and network gate are ready.")
+else:
+    if not matched_files:
+        raise RuntimeError("No files matched the requested subset_glob; refusing to run an empty copy.")
+    failures = []
+    for index, (source_path, relative_path, size) in enumerate(matched_files, start=1):
+        destination_path = f"{target_wasbs_url}/{relative_path}"
+        print(f"[{index:,}/{len(matched_files):,}] COPY {source_path} -> {destination_path} ({size:,} bytes)")
+        try:
+            dbutils.fs.cp(source_path, destination_path, recurse=False)
+        except Exception as exc:
+            failures.append((source_path, destination_path, str(exc)))
+            print(f"ERROR: {source_path} -> {destination_path}: {exc}")
+    if failures:
+        raise RuntimeError(f"Copy failed for {len(failures)} files; first failure: {failures[0]}")
+    print("Copy complete.")

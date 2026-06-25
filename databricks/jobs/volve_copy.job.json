@@ -1,0 +1,60 @@
+{
+  "name": "deepseismic2-volve-copy-once",
+  "max_concurrent_runs": 1,
+  "git_source": {
+    "git_url": "https://github.com/Spava-Corp/deepseismic2-infra.git",
+    "git_provider": "gitHub",
+    "git_branch": "main"
+  },
+  "job_clusters": [
+    {
+      "job_cluster_key": "volve-copy-small-autoscale",
+      "new_cluster": {
+        "spark_version": "15.4.x-scala2.12",
+        "node_type_id": "Standard_D4ds_v5",
+        "driver_node_type_id": "Standard_D4ds_v5",
+        "runtime_engine": "STANDARD",
+        "data_security_mode": "SINGLE_USER",
+        "autoscale": {
+          "min_workers": 1,
+          "max_workers": 4
+        },
+        "autotermination_minutes": 20,
+        "azure_attributes": {
+          "first_on_demand": 1,
+          "availability": "SPOT_WITH_FALLBACK_AZURE",
+          "spot_bid_max_price": -1
+        },
+        "custom_tags": {
+          "project": "deepseismic2",
+          "purpose": "volve-data-copy",
+          "issue": "11"
+        },
+        "spark_conf": {
+          "spark.databricks.io.cache.enabled": "false"
+        }
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task_key": "copy-volve-segy-to-raw",
+      "job_cluster_key": "volve-copy-small-autoscale",
+      "notebook_task": {
+        "notebook_path": "databricks/jobs/volve_copy.py",
+        "source": "GIT",
+        "base_parameters": {
+          "source_volume_path": "/Volumes/equinor_asa_volve_data_village/public/volve",
+          "target_wasbs_url": "wasbs://raw@stdeepseismic2devmx5otn.blob.core.windows.net/volve",
+          "subset_glob": "Seismic/**/*.segy",
+          "dry_run": "true",
+          "storage_account": "stdeepseismic2devmx5otn",
+          "secret_scope": "deepseismic2",
+          "secret_key": "storage-account-key"
+        }
+      },
+      "timeout_seconds": 21600,
+      "max_retries": 0
+    }
+  ]
+}
