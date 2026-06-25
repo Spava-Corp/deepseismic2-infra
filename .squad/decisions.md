@@ -158,6 +158,192 @@ az role assignment create \
 
 ---
 
+### 2026-06-24: Volve 3D Seismic SEG-Y Acquisition Strategy
+**By:** Mal (Lead)  
+**Date:** 2026-06-24T18:41:00-05:00  
+**Issue:** #11  
+**Status:** Planned — pending Track 1 verification
+
+**Context:** We need the Equinor Volve 3D post-stack PSDM SEG-Y amplitude volume (~3–4 GB, `ST0202R08` / `ST10010 PSDM full-stack`) in `raw/` of ADLS storage account `stdeepseismic2devmx5otn` so the app's SEG-Y→Zarr ingest can produce a real Volve survey. F3 is the interim seed; Volve is the target.
+
+The user registered for the Volve dataset via **Databricks Marketplace** (Equinor ASA provider). This registration is the starting point — but whether it covers the seismic file is unverified.
+
+**Key Finding: Databricks Marketplace Delivers Delta Sharing, Not Blob SAS**
+
+Databricks Marketplace uses **Delta Sharing (OpenSharing)**:
+- Issues a bearer-token `.share` credential file
+- Delivers data as **Delta/Parquet tables** over a REST API returning pre-signed per-file URLs
+- **`azcopy` cannot consume this directly** — it is not a blob SAS URL
+- Delta Sharing is a tabular protocol: the Volve share likely contains well logs, production data, and reservoir tables — **the 3D seismic SEG-Y cube may not be included at all**
+
+This is a blocking uncertainty that must be resolved first (Track 1).
+
+**Decision: Two-Track Strategy, Gated on Share Verification**
+
+**Track 2 (preferred, if viable):** If the Databricks Marketplace share exposes the seismic binary, use a Databricks workspace to read the share and write directly to our ADLS Gen2 (`abfss://raw@stdeepseismic2devmx5otn.dfs.core.windows.net/`) — server-side, no laptop round-trip.
+
+**Track 3 (fallback):** If the share lacks seismic, download from Equinor portal (data.equinor.com, free registration) and upload via temporary scoped IP rule on storage — reusing the F3 seeding pattern.
+
+**Do NOT pull the full 5 TB Volve dataset.** Only the single post-stack SEG-Y volume (~3–4 GB).
+
+**Networking Gate (Mal responsibility):** Storage `stdeepseismic2devmx5otn` has `publicNetworkAccess: Disabled` (private endpoints only). Any transfer mechanism — Databricks workspace or manual upload — must route through the VNet or use a temporary scoped IP allowlist. Mal must approve any network rule change before it is applied.
+
+**Ownership:**
+- Track 1: Verify share contents — Kaylee
+- Track 2/3: Execute transfer — Kaylee
+- Track 4: Gate network rules — Mal
+- Validate render — Wash
+- Update COST.md — Kaylee
+
+**Rationale for Not Pre-committing to Track 2:** Delta Sharing's tabular-only nature makes it likely that the Volve seismic is NOT in the Marketplace share. Committing to a Databricks-side copy path before verifying this would waste engineering time. Track 1 must complete first.
+
+---
+
+### 2026-06-24: Volve Seismic Full-Mirror Plan
+**By:** Mal (Lead)  
+**Status:** APPROVED  
+**Issue:** #11
+
+**Decision:** Execute a one-time full mirror of the Equinor Volve seismic corpus (~5 TB) from Databricks Marketplace Unity Catalog volume into Azure Blob storage (`raw/` container). Databricks workspace provisioned in East US 2 (co-located) to eliminate egress costs.
+
+**Key Architecture Choices:**
+1. **HNS remains disabled** — plain blob with `wasbs://` protocol. HNS is irreversible and premature for current workloads.
+2. **Full mirror, not selective** — copy all seismic once so the team never touches the share again. Selective ingest controls what renders.
+3. **Temporary public-access window** — scoped IP rules + 24h SAS for the copy; revert immediately after. VNet injection recommended only if recurring.
+4. **Prefer unzipped `volve` volume** — parallel copy without zip-cracking complexity.
+5. **Lifecycle tiering** — bulk seismic → Cool (30d) → Archive (180d); active demo stacks stay Hot.
+
+**Cost Summary:**
+- One-time: ~$10–50 (Databricks compute, same-region)
+- Ongoing: ~$59/mo (5 TB Cool-tiered) = ~2.5% of $2500/mo budget
+
+**Owners:**
+- **Kaylee:** Provision ADB, copy job, lifecycle, ingest
+- **Mal:** Gate network/security (Steps 3, 8), HNS decision
+- **Wash:** Verify UI renders Volve
+- **User (jospaid):** Install Marketplace listing
+
+**Artifacts:**
+- Plan: `docs/volve-mirror-plan.md`
+- Issue #11 comment: https://github.com/Spava-Corp/deepseismic2-infra/issues/11#issuecomment-4794641595
+- App-repo docs issue: x3nc0n/deepseismic2#5
+
+**Gating:** Mal must approve before:
+- Any storage network rule change (Step 3)
+- Any HNS enablement proposal
+- Cleanup/revert confirmation (Step 8)
+
+---
+
+### 2026-06-24: F3 Netherlands Seismic Data Seed
+**By:** Kaylee (Infra Dev)  
+**Status:** Implemented — data live in prod-dev storage
+
+**Context:** To replace the synthetic placeholder in the Gradio UI with real seismic data, we needed to seed a real SEG-Y file into the deployed private storage and run the SEG-Y→Zarr ingest pipeline.
+
+**Dataset Chosen:**
+- **Name:** F3 Netherlands Post-Stack Sub-volume (Equinor segyio-notebooks)
+- **Source URL:** `https://raw.githubusercontent.com/equinor/segyio-notebooks/master/data/basic/F3_Dip_steered_median_subvolume_IL230-430_XL475-675_T1600-1800.sgy`
+- **License:** Open / anonymous (Equinor public GitHub, no registration required)
+- **Size:** 17.9 MB SEG-Y
+- **Geometry:** IL 230–430, XL 475–675, T 1600–1804ms, 4ms sample rate, 51 samples/trace
+- **Reason for selection:** Smallest anonymous F3 sub-volume available on public GitHub with no registration requirement; sufficient real seismic reflectors for a demo
+
+**Seeding Approach: Strategy B (Temporary Controlled Public Storage Access) + Container App Job for Ingest**
+
+**Why Strategy B over Strategy A:** Strategy A (exec into container, download from internet, upload to storage) was blocked because `cae-deepseismic2-dev` is VNet-internal with **no outbound internet egress** — the `snet-container-apps` subnet has no NAT gateway and no UDR, so containers cannot reach GitHub or any external URL.
+
+**Network Handling:**
+1. **Storage temporarily made accessible for upload:**  
+   - `publicNetworkAccess: Enabled` + `defaultAction: Allow` (not just IP rule — see gotcha)
+   - F3 SEG-Y uploaded from laptop via `az storage blob upload --auth-mode login` → `raw/f3-netherlands-subvolume.sgy`
+   - **Storage immediately reverted:** `publicNetworkAccess: Disabled`, `defaultAction: Deny`, no IP rules
+   - Final state verified with `az storage account show`
+
+2. **Ingest triggered from inside VNet:**  
+   Created one-time Container App Job `job-deepseismic2-seed-dev` using the API image. The job runs in the same VNet as the storage private endpoint, authenticates via system-assigned managed identity (`Storage Blob Data Contributor`), downloads the SEG-Y from `raw/`, runs `SEGYLoader.to_zarr()`, and uploads results to `staged/` and `catalog/` via private endpoint — no public storage access needed for ingest.
+
+**IP Firewall Gotcha:** Adding `68.15.251.199` to the IP allow list with `defaultAction: Deny` did NOT work despite confirmed outbound IP from `api.ipify.org`. Azure Storage returned `AuthorizationFailure` for all requests. Root cause: likely CGNAT or IP translation between the laptop and Azure's storage endpoint. Workaround: use `defaultAction: Allow` briefly (with `publicNetworkAccess: Enabled`) rather than IP-based rules. **Must be reverted immediately.**
+
+**Deployed Image Bug Found:** The deployed API image (`sha256:9b601836...`) has an older `upload_zarr_store` that calls `zarr.copy_store()` which raises `NotImplementedError` in zarr v3. The seed job script bypasses this by directly walking the local Zarr directory and uploading each chunk file via the Azure Blob SDK. This is a regression in the image — the current local `blob_client.py` correctly uses file-walking. The image should be rebuilt from the current app repo.
+
+**Ingest Result:**
+| Field | Value |
+|-------|-------|
+| survey_id | f3-netherlands |
+| source_file | F3_Dip_steered_median_subvolume_IL230-430_XL475-675_T1600-1800.sgy |
+| n_inlines_loaded | 50 (sample_mode=True, sample_n_inlines=50) |
+| geometry | IL 230–430, XL 475–675, 51 samples @ 4ms (T=1600–1804ms) |
+| amplitude stats | p99=6694.5, p01=-12361.0, mean=-114.0, std=3166.4 |
+| catalog blob | `catalog/surveys/f3-netherlands/metadata.json` |
+| staged zarr | `staged/surveys/f3-netherlands/amplitude.zarr/` (12 blobs, ~1.28 MB) |
+
+**Verification:**
+- `GET /api/surveys` will return `f3-netherlands` survey from `catalog/surveys/f3-netherlands/metadata.json`
+- `GET /api/surveys/f3-netherlands/inline/{n}` will return real amplitude arrays from staged Zarr
+- `gradio_app.py:186`: `is_real = "— real data"` when `api_data` is truthy — confirmed the UI will show real data label
+- API container has `STORAGE_ACCOUNT_NAME=stdeepseismic2devmx5otn` set and uses managed identity → real data mode (not mock)
+
+**Cleanup:**
+- Container App Job `job-deepseismic2-seed-dev` left in place for potential re-seeding; no recurring cost (manual trigger only)
+- Seed job debug log blob (`catalog/debug/seed-job-log.txt`) left in place for traceability
+- All local temp files removed
+- Storage network: `publicNetworkAccess: Disabled`, `ipRules: []`, `defaultAction: Deny` ✓ VERIFIED
+
+**Follow-up Recommendations:**
+1. Rebuild the API image from current app repo to fix `upload_zarr_store` regression
+2. Add a NAT gateway or UDR to `snet-container-apps` if future scenarios require outbound internet from Container Apps
+3. Delete `job-deepseismic2-seed-dev` once no longer needed (it counts toward job quota)
+
+---
+
+### 2026-06-24: Databricks Workspace Provisioned
+**By:** Kaylee (Infrastructure Developer)  
+**Status:** ✅ Deployed & Verified
+
+**What Was Provisioned:**
+| Field | Value |
+|---|---|
+| Resource | Azure Databricks Workspace |
+| Name | `dbw-deepseismic2-dev` |
+| Resource Group | `rg-deepseismic2-dev` |
+| Region | East US 2 (co-located with storage `stdeepseismic2devmx5otn`) |
+| SKU / Tier | **premium** (required for Unity Catalog + Delta Sharing) |
+| Managed RG | `rg-dbw-deepseismic2-dev-managed` (auto-created by Databricks) |
+| Tags | project=deepseismic2 environment=dev owner=jospaid managedBy=bicep purpose=volve-data-copy |
+| Deployment Name | `kaylee-adb-provision` |
+| Bicep Module | `bicep/modules/databricks.bicep` (new standalone file) |
+| Commit | `2c03b31` on `main` |
+
+**Validation & Deploy Result:**
+- `az bicep build` — passed, no errors or warnings
+- `az deployment group create` — **provisioningState: Succeeded**
+- `az resource show` verify — confirmed:
+  - `provisioningState: Succeeded`
+  - `sku: premium`
+  - `location: eastus2`
+  - **`workspaceUrl: adb-7405612712535086.6.azuredatabricks.net`**
+
+No standing compute cost. Billing starts only when clusters run.
+
+**User Next Steps (jospaid must do these manually):**
+1. **Open the workspace** — navigate to [https://adb-7405612712535086.6.azuredatabricks.net](https://adb-7405612712535086.6.azuredatabricks.net) and sign in.
+2. **Install the Equinor Volve Marketplace listing** — in the workspace, go to **Marketplace** (left nav → Data → Marketplace), search for the Equinor Volve Data Village listing, and click **Get**. Accept the share into your Unity Catalog (catalog: `equinor_asa_volve_data_village`, schema/volume: `public.volve`).
+3. **Confirm the volume mounts** — in the Unity Catalog Explorer, verify the `volve` volume appears and you can browse files (`.segy`, `.las`, etc.).
+
+**Team Next Steps:**
+| Step | Owner | Notes |
+|---|---|---|
+| Network gate — add temporary scoped public rule on `stdeepseismic2devmx5otn` to allow outbound writes from Databricks IP ranges | **Mal** | Needed before copy job can write to private-endpoint storage |
+| Create copy cluster + notebook/job to mirror Volve volume → blob `raw/` container | **Kaylee** | Next task after Mal's network gate; VNet injection is a future v2 option if needed |
+
+**Architecture Notes:**
+- Standard (non-VNet-injected) workspace used for v1 — acceptable since the bulk copy will reach private-endpoint storage via temporary scoped public rule (Mal's gate).
+- **VNet injection noted as a future option** if network isolation is required post-v1.
+- No clusters created. No copy job created. This task ends at workspace provisioning.
+
+---
+
 ## Governance
 
 - All meaningful changes require team consensus

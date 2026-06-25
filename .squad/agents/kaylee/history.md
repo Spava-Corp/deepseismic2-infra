@@ -28,6 +28,16 @@
 - **Verification result:** Survey `f3-netherlands` ingested successfully. 50 inlines, IL 230–430 × XL 475–675 × 51 samples @ 4ms (T=1600–1804ms). p99 amplitude = 6694.5. Metadata in `catalog/surveys/f3-netherlands/metadata.json`, Zarr in `staged/surveys/f3-netherlands/amplitude.zarr/` (12 blobs, ~1.28 MB). API serves real data. UI will display "— real data" label (gradio_app.py:186).
 - **Reusable pattern:** See `.squad/skills/seed-private-storage-internal-cae/SKILL.md` for the pattern of seeding data into private-endpoint storage behind an internal CAE environment.
 
+## Learnings (ADB provisioning — 2026-06-24)
+
+- **Azure Databricks Bicep deployment:** New `bicep/modules/databricks.bicep` module creates a Premium-tier workspace with standardized naming (`dbw-${projectName}-${environment}`), tags (project, environment, owner, managedBy, purpose), and co-location in East US 2 (storage account region). No explicit networking (VNet injection deferred to v2).
+- **Premium tier required for Unity Catalog:** Delta Sharing and data exchange features require Premium SKU; Standard tier cannot accept shared catalogs from Marketplace.
+- **Databricks Marketplace registration flow:** User (jospaid) registers for Equinor Volve Data Village via Marketplace UI, accepts share into workspace Unity Catalog (catalog: `equinor_asa_volve_data_village`). Registration is manual; share is then accessible in-workspace via PySpark/SQL.
+- **Cost model:** Workspace provisioning has zero standing cost (no default clusters). Compute cost only incurred when clusters/jobs run. Storage egress from Databricks to same-region ADLS (East US 2) is free; cross-region would incur charges.
+- **Delta Sharing protocol:** Databricks Marketplace uses Delta Sharing (OpenSharing) — tabular protocol returning pre-signed URLs for per-file access. **`azcopy` cannot consume Delta Sharing directly**; must use Databricks notebook (PySpark) to read share and write to blob storage (abfss:// or wasbs://).
+- **Workspace URL pattern:** `adb-{workspace_id}.{region}.azuredatabricks.net` (e.g., `adb-7405612712535086.6.azuredatabricks.net`). Access requires Azure AD sign-in.
+- **Managed RG:** Databricks auto-creates a managed resource group (`rg-dbw-*-managed`) for internal resources (VNet, NSG, etc.). Manual deletion of managed RG is not supported; deletion via workspace deletion only.
+
 ## Team Coordination
 
 **2026-06-12T17:04:00Z** — Scribe merged issue #1 triage and Kaylee's implementation notes into `decisions.md`. Orchestration logs created documenting completion of all 4 work items (UI app, ACR pull auth, parameter plumbing, API_BASE_URL derivation, dev.bicepparam updates). Bicep build/lint/validate passed. Handoff to Wash for validation phase.
@@ -35,3 +45,5 @@
 **2026-06-24T19:37:41Z** — Mal triaged issue #8 (hosted demo artifacts). Decision: Option B (ADLS-backed artifacts) over volume mounts. Grounded in existing ADLS containers (staged, results, features) and app-level STORAGE_ACCOUNT_NAME config. Work assigned to Kaylee (P1): add bakeJob to compute.bicep, verify Storage Blob Data Reader role on frontend identity.
 
 **2026-06-24T21:57:04Z** — Mal triaged issue #8 contract reconciliation. Orchestration work complete. Deploy SP RBAC remediation (bicep/modules/rbac.bicep authorization) fully implemented; run 28132648935 succeeded. Next milestone: issue #10 (UAMI+OIDC CI/CD migration). Mal produced full cutover plan at docs/cutover-uami-oidc.md; Kaylee will implement UAMI + federated credentials in rg-deepseismic2-dev; Wash will validate all 3 workflows (deploy-infra, destroy-infra, validate-bicep) against OIDC tokens; Mal gates release. Low risk (short-lived tokens, standard GitHub OIDC pattern); rollback plan documented (SP remains, simple workflow revert).
+
+**2026-06-24T20:07:52Z** — Scribe post-run: F3 seed (real data live, 50 inlines from GitHub), ADB workspace provisioned (Premium, East US 2, URL live), Volve mirror strategy approved and gated (Track 1/2/3 decision). Inbox merged to decisions.md (4 entries), orchestration logs written for Kaylee F3, Mal Volve mirror, Kaylee ADB. Kaylee history updated with ADB learnings (Premium tier, Delta Sharing protocol, cost model). Next: jospaid Marketplace install, Mal network gate, Kaylee copy job.
