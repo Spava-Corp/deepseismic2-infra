@@ -35,6 +35,7 @@ dbutils.widgets.dropdown("dry_run", "true", ["true", "false"], "Dry run")
 dbutils.widgets.text("storage_account", "stdeepseismic2devmx5otn", "Storage account")
 dbutils.widgets.text("secret_scope", "deepseismic2", "Secret scope")
 dbutils.widgets.text("secret_key", "storage-account-key", "Secret key")
+dbutils.widgets.text("storage_account_key_value", "", "Optional storage key value or Databricks secret reference")
 dbutils.widgets.text("copy_workers", "8", "Fallback Azure SDK copy workers")
 
 source_volume_path = dbutils.widgets.get("source_volume_path").rstrip("/")
@@ -44,12 +45,13 @@ dry_run = dbutils.widgets.get("dry_run").lower() == "true"
 storage_account = dbutils.widgets.get("storage_account")
 secret_scope = dbutils.widgets.get("secret_scope")
 secret_key = dbutils.widgets.get("secret_key")
+storage_account_key_value = dbutils.widgets.get("storage_account_key_value")
 copy_workers = int(dbutils.widgets.get("copy_workers") or "8")
 
 if dry_run:
     record("DRY RUN: skipping target storage credential configuration.")
 else:
-    storage_account_key = dbutils.secrets.get(scope=secret_scope, key=secret_key)
+    storage_account_key = storage_account_key_value or dbutils.secrets.get(scope=secret_scope, key=secret_key)
     storage_conf_key = f"fs.azure.account.key.{storage_account}.blob.core.windows.net"
     try:
         spark.conf.set(storage_conf_key, storage_account_key)
