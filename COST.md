@@ -11,6 +11,7 @@ Tracks AI (session) and Azure runtime costs per significant operation.
 | 2026-06-24 | F3 Netherlands data seed (this session) | ~$0.40 (Claude Sonnet inference, ~25K tokens) | See below | One-time PoC seed |
 | 2026-06-24 | Deploy SP RBAC fix + UAMI/OIDC plan (#10) | ~$0.60 (Opus/Sonnet agents) | $0 | Auth fix + migration plan |
 | 2026-06-24 | Azure Databricks provisioning + Volve mirror plan (#11, app #5) | ~$1.50 (Opus plan + Sonnet provision + research) | See below | ADB workspace live; mirror estimated |
+| 2026-06-25 | Volve 1.81 TB copy execution + ingest + deprovision (#11) | ~$6 (Opus coordinator, long firefight) | See "Volve — ACTUALS" below | 837/837 files copied & verified; ADB torn down |
 
 ### F3 Seed — Azure Runtime Costs (2026-06-24)
 
@@ -60,3 +61,28 @@ Assumes ~5 TB "all seismic", East US 2 (Standard_LRS), Databricks co-located in-
 | **All-in (region-colocated)** | **~$10–50 one-time + ~$5–95/mo** |
 
 Cost levers: (1) co-locate Databricks in East US 2 → ~$0 egress; (2) lifecycle-tier bulk to Cool/Archive. Well within the ~$2500/mo Azure budget (~2.5%).
+
+---
+
+### Volve Seismic Mirror — ACTUALS (2026-06-25, Issue #11)
+
+Full Equinor Volve dataset copied from Databricks Marketplace (Delta Sharing) → ADLS `raw/volve/Seismic/`.
+**Verified: 837/837 files, 1,812.3 GB, 0 missing / 0 mismatch / 0 extra.**
+
+| Item | Detail | Actual Cost |
+|------|--------|-------------|
+| Databricks compute (one-time copy) | 1× single-node `Standard_E4ads_v7` (v2–v6 stocked out in eastus2); copy run 174 min + smoke/verify iterations; ~4–5 cluster-hrs total | **~$2–5** |
+| Egress | Same-region (eastus2 → eastus2) over Azure backbone | **~$0** |
+| Blob write transactions | 837 PUT/commit operations | **< $1** |
+| Ingest (app) | API container temporarily bumped 0.5→2 CPU / 1→4 GiB to ingest 1.05 GB ST10010 stack → Zarr; reverted to baseline after | **~$0.05** |
+| **Total one-time load** | **well under the $1,500 cap** | **~$3–6** |
+
+| Ongoing storage (1.81 TB) | Tier | Est. /mo |
+|------|------|----------|
+| Hot (current) | $0.0184/GB | **~$33/mo** |
+| Cool (recommended after 30 days) | $0.01/GB | **~$18/mo** |
+| Archive (cold tail / gathers) | $0.00099/GB | **~$1.8/mo** |
+
+**Deprovisioned (one-time-load resources removed):** Databricks workspace `dbw-deepseismic2-dev` + managed RG `rg-dbw-deepseismic2-dev-managed` deleted → **$0 ongoing**. Interactive cluster terminated. SAS secret deleted. Storage re-secured (`defaultAction=Deny`, `publicNetworkAccess=Disabled`).
+
+**Recommendation:** apply a lifecycle policy to tier `raw/volve/` to Cool after 30 days (saves ~$15/mo) and Archive the prestack gathers (~$30+/mo of the volume). Net steady-state seismic storage ≈ $18–33/mo (~1% of budget).
