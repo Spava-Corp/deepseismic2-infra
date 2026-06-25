@@ -236,6 +236,12 @@ resource preprocessJob 'Microsoft.App/jobs@2024-03-01' = {
   properties: {
     environmentId: environment.id
     configuration: {
+      registries: [
+        {
+          server: containerRegistryLoginServer
+          identity: 'system'
+        }
+      ]
       replicaTimeout: 1800
       replicaRetryLimit: 0
       triggerType: 'Manual'
@@ -279,6 +285,12 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
   properties: {
     environmentId: environment.id
     configuration: {
+      registries: [
+        {
+          server: containerRegistryLoginServer
+          identity: 'system'
+        }
+      ]
       replicaTimeout: 1800
       replicaRetryLimit: 0
       triggerType: 'Manual'
@@ -322,6 +334,12 @@ resource bakeJob 'Microsoft.App/jobs@2024-03-01' = {
   properties: {
     environmentId: environment.id
     configuration: {
+      registries: [
+        {
+          server: containerRegistryLoginServer
+          identity: 'system'
+        }
+      ]
       replicaTimeout: 1800
       replicaRetryLimit: 0
       triggerType: 'Manual'
