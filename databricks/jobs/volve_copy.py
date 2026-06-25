@@ -98,20 +98,52 @@ for source_path, relative_path, size in matched_files[:25]:
 if len(matched_files) > 25:
     print(f"  ... {len(matched_files) - 25:,} more files")
 
+st10010_matches = [
+    (relative_path, size)
+    for _, relative_path, size in matched_files
+    if "ST10010" in relative_path.upper()
+]
+if st10010_matches:
+    print("ST10010 candidate files:")
+    for relative_path, size in st10010_matches[:25]:
+        print(f"  {relative_path} ({size:,} bytes)")
+    if len(st10010_matches) > 25:
+        print(f"  ... {len(st10010_matches) - 25:,} more ST10010 files")
+
+
+def bulk_copy_root(pattern: str) -> str | None:
+    if pattern.endswith("/**/*"):
+        root = pattern[:-len("/**/*")]
+    elif pattern.endswith("/**"):
+        root = pattern[:-len("/**")]
+    else:
+        return None
+    if root and not any(char in root for char in "*?["):
+        return root.strip("/")
+    return None
+
+
 if dry_run:
     print("DRY RUN: no files copied. Re-run with dry_run=false after Marketplace share and network gate are ready.")
 else:
     if not matched_files:
         raise RuntimeError("No files matched the requested subset_glob; refusing to run an empty copy.")
-    failures = []
-    for index, (source_path, relative_path, size) in enumerate(matched_files, start=1):
-        destination_path = f"{target_wasbs_url}/{relative_path}"
-        print(f"[{index:,}/{len(matched_files):,}] COPY {source_path} -> {destination_path} ({size:,} bytes)")
-        try:
-            dbutils.fs.cp(source_path, destination_path, recurse=False)
-        except Exception as exc:
-            failures.append((source_path, destination_path, str(exc)))
-            print(f"ERROR: {source_path} -> {destination_path}: {exc}")
-    if failures:
-        raise RuntimeError(f"Copy failed for {len(failures)} files; first failure: {failures[0]}")
+    recursive_root = bulk_copy_root(subset_glob)
+    if recursive_root:
+        source_path = f"{source_volume_path}/{recursive_root}"
+        destination_path = f"{target_wasbs_url}/{recursive_root}"
+        print(f"BULK COPY {source_path} -> {destination_path} (recursive)")
+        dbutils.fs.cp(source_path, destination_path, recurse=True)
+    else:
+        failures = []
+        for index, (source_path, relative_path, size) in enumerate(matched_files, start=1):
+            destination_path = f"{target_wasbs_url}/{relative_path}"
+            print(f"[{index:,}/{len(matched_files):,}] COPY {source_path} -> {destination_path} ({size:,} bytes)")
+            try:
+                dbutils.fs.cp(source_path, destination_path, recurse=False)
+            except Exception as exc:
+                failures.append((source_path, destination_path, str(exc)))
+                print(f"ERROR: {source_path} -> {destination_path}: {exc}")
+        if failures:
+            raise RuntimeError(f"Copy failed for {len(failures)} files; first failure: {failures[0]}")
     print("Copy complete.")
