@@ -72,30 +72,46 @@ def walk_files(root: str) -> Iterable[object]:
                 yield entry
 
 
-def summarize_tree(path: str) -> tuple[int, int]:
+def summarize_tree(path: str, files: list[object] | None = None) -> tuple[int, int]:
     count = 0
     size = 0
-    for file_info in walk_files(path):
+    for file_info in files if files is not None else walk_files(path):
         count += 1
         size += int(file_info.size)
     print(f"SIZE {path}: {count:,} files, {size:,} bytes ({size / GB:,.2f} GiB, {size / TB:,.2f} TiB)")
     return count, size
 
-print("Sizing pre-step; capture this output for cost/scope actuals.")
-for candidate in (
-    source_volume_path,
-    f"{source_volume_path}/Seismic",
-    source_volume_path.rstrip("/").removesuffix("/volve") + "/volvezipfiles",
-):
-    summarize_tree(candidate)
+def bulk_copy_root(pattern: str) -> str | None:
+    if pattern.endswith("/**/*"):
+        root = pattern[:-len("/**/*")]
+    elif pattern.endswith("/**"):
+        root = pattern[:-len("/**")]
+    else:
+        return None
+    if root and not any(char in root for char in "*?["):
+        return root.strip("/")
+    return None
 
-# COMMAND ----------
 
+recursive_root = bulk_copy_root(subset_glob)
+walk_root = f"{source_volume_path}/{recursive_root}" if recursive_root else source_volume_path
 matched_files = []
-for file_info in walk_files(source_volume_path):
+walked_files = []
+for file_info in walk_files(walk_root):
+    walked_files.append(file_info)
     relative_path = file_info.path[len(source_volume_path):].lstrip("/")
     if fnmatch(relative_path, subset_glob):
         matched_files.append((file_info.path, relative_path, int(file_info.size)))
+
+print("Sizing pre-step; capture this output for cost/scope actuals.")
+if recursive_root:
+    summarize_tree(walk_root, walked_files)
+else:
+    summarize_tree(source_volume_path, walked_files)
+    summarize_tree(f"{source_volume_path}/Seismic")
+    summarize_tree(source_volume_path.rstrip("/").removesuffix("/volve") + "/volvezipfiles")
+
+# COMMAND ----------
 
 matched_size = sum(size for _, _, size in matched_files)
 print(f"Matched copy set: {len(matched_files):,} files, {matched_size:,} bytes ({matched_size / GB:,.2f} GiB, {matched_size / TB:,.2f} TiB)")
@@ -117,24 +133,11 @@ if st10010_matches:
         print(f"  ... {len(st10010_matches) - 25:,} more ST10010 files")
 
 
-def bulk_copy_root(pattern: str) -> str | None:
-    if pattern.endswith("/**/*"):
-        root = pattern[:-len("/**/*")]
-    elif pattern.endswith("/**"):
-        root = pattern[:-len("/**")]
-    else:
-        return None
-    if root and not any(char in root for char in "*?["):
-        return root.strip("/")
-    return None
-
-
 if dry_run:
     print("DRY RUN: no files copied. Re-run with dry_run=false after Marketplace share and network gate are ready.")
 else:
     if not matched_files:
         raise RuntimeError("No files matched the requested subset_glob; refusing to run an empty copy.")
-    recursive_root = bulk_copy_root(subset_glob)
     if recursive_root:
         source_path = f"{source_volume_path}/{recursive_root}"
         destination_path = f"{target_wasbs_url}/{recursive_root}"
