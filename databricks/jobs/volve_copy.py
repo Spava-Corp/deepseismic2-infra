@@ -31,10 +31,16 @@ storage_account = dbutils.widgets.get("storage_account")
 secret_scope = dbutils.widgets.get("secret_scope")
 secret_key = dbutils.widgets.get("secret_key")
 
-spark.conf.set(
-    f"fs.azure.account.key.{storage_account}.blob.core.windows.net",
-    dbutils.secrets.get(scope=secret_scope, key=secret_key),
-)
+if dry_run:
+    print("DRY RUN: skipping target storage credential configuration.")
+else:
+    storage_account_key = dbutils.secrets.get(scope=secret_scope, key=secret_key)
+    storage_conf_key = f"fs.azure.account.key.{storage_account}.blob.core.windows.net"
+    try:
+        spark.conf.set(storage_conf_key, storage_account_key)
+    except Exception as exc:
+        print(f"WARN: spark.conf.set was unavailable; falling back to Hadoop configuration: {exc}")
+        spark.sparkContext._jsc.hadoopConfiguration().set(storage_conf_key, storage_account_key)
 
 print("Volve copy parameters")
 print(f"  source_volume_path: {source_volume_path}")
