@@ -13,6 +13,10 @@
 
 from fnmatch import fnmatch
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import base64
+import hashlib
+import hmac
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 from typing import Iterable
 
@@ -155,36 +159,81 @@ else:
     if not matched_files:
         raise RuntimeError("No files matched the requested subset_glob; refusing to run an empty copy.")
 
-    def sdk_copy_files(files: list[tuple[str, str, int]]) -> None:
-        try:
-            from azure.storage.blob import BlobServiceClient
-        except ImportError:
-            import subprocess
-            import sys
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "azure-storage-blob"])
-            from azure.storage.blob import BlobServiceClient
-
+    def rest_copy_files(files: list[tuple[str, str, int]]) -> None:
+        import requests
         parsed = urlparse(target_wasbs_url.replace("wasbs://", "https://", 1))
         container = parsed.username
         account_host = parsed.hostname
+        account_name = account_host.split(".", 1)[0]
         target_prefix = parsed.path.strip("/")
-        service = BlobServiceClient(
-            account_url=f"https://{account_host}",
-            credential=storage_account_key,
-        )
-        container_client = service.get_container_client(container)
+        account_key = base64.b64decode(storage_account_key)
+
+        def auth_headers(
+            verb: str,
+            container_name: str,
+            blob_name: str,
+            query: dict[str, str],
+            content_length: int,
+            content_type: str = "",
+        ) -> dict[str, str]:
+            now = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
+            headers = {
+                "x-ms-date": now,
+                "x-ms-version": "2023-11-03",
+            }
+            canonical_headers = "".join(f"{name}:{value}\n" for name, value in sorted(headers.items()))
+            canonical_resource = f"/{account_name}/{container_name}/{blob_name}"
+            for name, value in sorted((query or {}).items()):
+                canonical_resource += f"\n{name}:{value}"
+            string_to_sign = (
+                f"{verb}\n\n\n{content_length}\n\n{content_type}\n\n\n\n\n\n\n"
+                f"{canonical_headers}{canonical_resource}"
+            )
+            signature = base64.b64encode(
+                hmac.new(account_key, string_to_sign.encode("utf-8"), hashlib.sha256).digest()
+            ).decode("ascii")
+            headers["Authorization"] = f"SharedKey {account_name}:{signature}"
+            return headers
 
         def copy_one(item: tuple[str, str, int]) -> tuple[str, int]:
             source_path, relative_path, size = item
             blob_name = f"{target_prefix}/{relative_path}" if target_prefix else relative_path
+            blob_name = blob_name.replace("\\", "/")
+            blob_url = f"https://{account_host}/{container}/{blob_name}"
+            block_ids = []
+            block_size = 100 * 1024 * 1024
             with open(source_path, "rb") as data:
-                container_client.upload_blob(
-                    name=blob_name,
-                    data=data,
-                    overwrite=True,
-                    max_concurrency=4,
-                    length=size,
-                )
+                index = 0
+                while True:
+                    chunk = data.read(block_size)
+                    if not chunk:
+                        break
+                    block_id = base64.b64encode(f"{index:08d}".encode("ascii")).decode("ascii")
+                    query = {"comp": "block", "blockid": block_id}
+                    response = requests.put(
+                        blob_url,
+                        params=query,
+                        data=chunk,
+                        headers=auth_headers("PUT", container, blob_name, query, len(chunk)),
+                        timeout=600,
+                    )
+                    response.raise_for_status()
+                    block_ids.append(block_id)
+                    index += 1
+            block_list = "<?xml version=\"1.0\" encoding=\"utf-8\"?><BlockList>" + "".join(
+                f"<Latest>{block_id}</Latest>" for block_id in block_ids
+            ) + "</BlockList>"
+            query = {"comp": "blocklist"}
+            headers = auth_headers("PUT", container, blob_name, query, len(block_list), "application/xml")
+            headers["Content-Type"] = "application/xml"
+            response = requests.put(
+                blob_url,
+                params=query,
+                data=block_list,
+                headers=headers,
+                timeout=600,
+            )
+            response.raise_for_status()
             return relative_path, size
 
         copied_count = 0
@@ -196,14 +245,14 @@ else:
                 copied_count += 1
                 copied_bytes += size
                 if copied_count <= 25 or copied_count % 25 == 0 or copied_count == len(files):
-                    record(f"SDK COPIED {copied_count:,}/{len(files):,}: {relative_path} ({size:,} bytes)")
-        record(f"SDK copy complete: {copied_count:,} files, {copied_bytes:,} bytes")
+                    record(f"REST COPIED {copied_count:,}/{len(files):,}: {relative_path} ({size:,} bytes)")
+        record(f"REST copy complete: {copied_count:,} files, {copied_bytes:,} bytes")
 
     if recursive_root:
         source_path = f"{source_volume_path}/{recursive_root}"
         destination_path = f"{target_wasbs_url}/{recursive_root}"
-        record(f"SDK BULK COPY {source_path} -> {destination_path} ({len(matched_files):,} files)")
-        sdk_copy_files(matched_files)
+        record(f"REST BULK COPY {source_path} -> {destination_path} ({len(matched_files):,} files)")
+        rest_copy_files(matched_files)
     else:
         failures = []
         for index, (source_path, relative_path, size) in enumerate(matched_files, start=1):
