@@ -106,9 +106,10 @@ matched_files = []
 walked_files = []
 for file_info in walk_files(walk_root):
     walked_files.append(file_info)
-    relative_path = file_info.path[len(source_volume_path):].lstrip("/")
+    normalized_path = file_info.path.removeprefix("dbfs:")
+    relative_path = normalized_path[len(source_volume_path):].lstrip("/")
     if fnmatch(relative_path, subset_glob):
-        matched_files.append((file_info.path, relative_path, int(file_info.size)))
+        matched_files.append((normalized_path, relative_path, int(file_info.size)))
 
 record("Sizing pre-step; capture this output for cost/scope actuals.")
 if recursive_root:
