@@ -14,6 +14,13 @@
 from fnmatch import fnmatch
 from typing import Iterable
 
+result_lines = []
+
+
+def record(message: str) -> None:
+    print(message)
+    result_lines.append(message)
+
 # PARAMS. Override these with Databricks widgets/job parameters on execution day.
 dbutils.widgets.text("source_volume_path", "/Volumes/equinor_asa_volve_data_village/public/volve", "Source UC volume path")
 dbutils.widgets.text("target_wasbs_url", "wasbs://raw@stdeepseismic2devmx5otn.blob.core.windows.net/volve", "Target WASBS URL")
@@ -32,23 +39,23 @@ secret_scope = dbutils.widgets.get("secret_scope")
 secret_key = dbutils.widgets.get("secret_key")
 
 if dry_run:
-    print("DRY RUN: skipping target storage credential configuration.")
+    record("DRY RUN: skipping target storage credential configuration.")
 else:
     storage_account_key = dbutils.secrets.get(scope=secret_scope, key=secret_key)
     storage_conf_key = f"fs.azure.account.key.{storage_account}.blob.core.windows.net"
     try:
         spark.conf.set(storage_conf_key, storage_account_key)
     except Exception as exc:
-        print(f"WARN: spark.conf.set was unavailable; falling back to Hadoop configuration: {exc}")
+        record(f"WARN: spark.conf.set was unavailable; falling back to Hadoop configuration: {exc}")
         spark.sparkContext._jsc.hadoopConfiguration().set(storage_conf_key, storage_account_key)
 
-print("Volve copy parameters")
-print(f"  source_volume_path: {source_volume_path}")
-print(f"  target_wasbs_url:    {target_wasbs_url}")
-print(f"  subset_glob:         {subset_glob}")
-print(f"  dry_run:             {dry_run}")
-print(f"  storage_account:     {storage_account}")
-print(f"  secret_scope/key:    {secret_scope}/{secret_key}")
+record("Volve copy parameters")
+record(f"  source_volume_path: {source_volume_path}")
+record(f"  target_wasbs_url:    {target_wasbs_url}")
+record(f"  subset_glob:         {subset_glob}")
+record(f"  dry_run:             {dry_run}")
+record(f"  storage_account:     {storage_account}")
+record(f"  secret_scope/key:    {secret_scope}/{secret_key}")
 
 # COMMAND ----------
 
@@ -63,7 +70,7 @@ def walk_files(root: str) -> Iterable[object]:
         try:
             entries = dbutils.fs.ls(current)
         except Exception as exc:
-            print(f"WARN: unable to list {current}: {exc}")
+            record(f"WARN: unable to list {current}: {exc}")
             continue
         for entry in entries:
             if entry.isDir():
@@ -78,7 +85,7 @@ def summarize_tree(path: str, files: list[object] | None = None) -> tuple[int, i
     for file_info in files if files is not None else walk_files(path):
         count += 1
         size += int(file_info.size)
-    print(f"SIZE {path}: {count:,} files, {size:,} bytes ({size / GB:,.2f} GiB, {size / TB:,.2f} TiB)")
+    record(f"SIZE {path}: {count:,} files, {size:,} bytes ({size / GB:,.2f} GiB, {size / TB:,.2f} TiB)")
     return count, size
 
 def bulk_copy_root(pattern: str) -> str | None:
@@ -103,7 +110,7 @@ for file_info in walk_files(walk_root):
     if fnmatch(relative_path, subset_glob):
         matched_files.append((file_info.path, relative_path, int(file_info.size)))
 
-print("Sizing pre-step; capture this output for cost/scope actuals.")
+record("Sizing pre-step; capture this output for cost/scope actuals.")
 if recursive_root:
     summarize_tree(walk_root, walked_files)
 else:
@@ -114,11 +121,11 @@ else:
 # COMMAND ----------
 
 matched_size = sum(size for _, _, size in matched_files)
-print(f"Matched copy set: {len(matched_files):,} files, {matched_size:,} bytes ({matched_size / GB:,.2f} GiB, {matched_size / TB:,.2f} TiB)")
+record(f"Matched copy set: {len(matched_files):,} files, {matched_size:,} bytes ({matched_size / GB:,.2f} GiB, {matched_size / TB:,.2f} TiB)")
 for source_path, relative_path, size in matched_files[:25]:
-    print(f"  {relative_path} ({size:,} bytes)")
+    record(f"  {relative_path} ({size:,} bytes)")
 if len(matched_files) > 25:
-    print(f"  ... {len(matched_files) - 25:,} more files")
+    record(f"  ... {len(matched_files) - 25:,} more files")
 
 st10010_matches = [
     (relative_path, size)
@@ -126,33 +133,35 @@ st10010_matches = [
     if "ST10010" in relative_path.upper()
 ]
 if st10010_matches:
-    print("ST10010 candidate files:")
+    record("ST10010 candidate files:")
     for relative_path, size in st10010_matches[:25]:
-        print(f"  {relative_path} ({size:,} bytes)")
+        record(f"  {relative_path} ({size:,} bytes)")
     if len(st10010_matches) > 25:
-        print(f"  ... {len(st10010_matches) - 25:,} more ST10010 files")
+        record(f"  ... {len(st10010_matches) - 25:,} more ST10010 files")
 
 
 if dry_run:
-    print("DRY RUN: no files copied. Re-run with dry_run=false after Marketplace share and network gate are ready.")
+    record("DRY RUN: no files copied. Re-run with dry_run=false after Marketplace share and network gate are ready.")
 else:
     if not matched_files:
         raise RuntimeError("No files matched the requested subset_glob; refusing to run an empty copy.")
     if recursive_root:
         source_path = f"{source_volume_path}/{recursive_root}"
         destination_path = f"{target_wasbs_url}/{recursive_root}"
-        print(f"BULK COPY {source_path} -> {destination_path} (recursive)")
+        record(f"BULK COPY {source_path} -> {destination_path} (recursive)")
         dbutils.fs.cp(source_path, destination_path, recurse=True)
     else:
         failures = []
         for index, (source_path, relative_path, size) in enumerate(matched_files, start=1):
             destination_path = f"{target_wasbs_url}/{relative_path}"
-            print(f"[{index:,}/{len(matched_files):,}] COPY {source_path} -> {destination_path} ({size:,} bytes)")
+            record(f"[{index:,}/{len(matched_files):,}] COPY {source_path} -> {destination_path} ({size:,} bytes)")
             try:
                 dbutils.fs.cp(source_path, destination_path, recurse=False)
             except Exception as exc:
                 failures.append((source_path, destination_path, str(exc)))
-                print(f"ERROR: {source_path} -> {destination_path}: {exc}")
+                record(f"ERROR: {source_path} -> {destination_path}: {exc}")
         if failures:
             raise RuntimeError(f"Copy failed for {len(failures)} files; first failure: {failures[0]}")
-    print("Copy complete.")
+    record("Copy complete.")
+
+dbutils.notebook.exit("\n".join(result_lines))
