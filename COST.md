@@ -113,3 +113,11 @@ Full Equinor Volve dataset copied from Databricks Marketplace (Delta Sharing) �
 | Consumption-GPU-NC24-A100 | 1× A100 | ~$3.67/hr | ~$0.03 | $0 |
 
 **Cross-region storage decision (pending):** GPU compute in East US must reach eastus2 private ADLS. Options: (A) cross-region private endpoint = per-run egress; (B) one-time copy ~1.8TB Volve to East US (~$36 one-time + ~$33/mo duplicate, or $0 if full relocate). Recommend relocate stack to East US once quota approved. **Blocked on quota ticket; app-team CUDA image issue deferred until GPU confirmed.**
+
+---
+
+### Session 2026-06-26 (cont.) — Chat 2nd-message bug routed to ALZ WAF team
+
+**Root cause = ALZ shared-WAF false positive (not app, not our IaC).** HAR + AFD WAF logs proved the shared ALZ Front Door (`alz-endpoint-prod-aifx2i`, WAF `alzwafprod`, DRS 2.1, Prevention) blocks the 2nd `/gradio_api/queue/join` POST: SQLI rules 942300/942340/942370 + MS-ThreatIntel-SQLI 99031002/99031004 match the tool-call echo `get_well_data(survey_id='volve-st10010')` in the JSON body -> anomaly rule 949110 Blocks (403 HTML -> "Unexpected token '<'").
+
+The WAF is platform-managed (SC-Connectivity sub), so the fix is owned by the ALZ team. Filed **alz-mgmt#39** (WAF Rule Tuning Request, scoped exclusion for `/gradio_api/queue/*`). Tracked on our side in infra #18. Confirmed the live PoC ingress is the ALZ AFD/WAF (`alz-afd-prod-aifx2i` has deepseismic2-api/ui origin groups) — the intended cross-team IaC ownership model. **No infra cost change this session.**
