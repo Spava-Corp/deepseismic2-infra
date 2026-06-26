@@ -109,7 +109,11 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
       ]
       ingress: {
         allowInsecure: false
-        external: true
+        // Internal-only: this is a backend service on an internal (VNet-integrated)
+        // environment. external:true yields a public-style FQDN that resolves to a
+        // public IP unreachable from in-VNet callers (SSL EOF). external:false yields
+        // the *.internal.<defaultDomain> FQDN that the frontend can reach.
+        external: false
         targetPort: 8000
         transport: 'auto'
       }
