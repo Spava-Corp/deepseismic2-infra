@@ -23,7 +23,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Bicep
-        uses: Azure/setup-bicep@v2
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sLo bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+          chmod +x bicep
+          sudo mv bicep /usr/local/bin/bicep
+          bicep --version
 
       - name: Build Bicep
         shell: bash
