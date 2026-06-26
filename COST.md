@@ -113,24 +113,3 @@ Full Equinor Volve dataset copied from Databricks Marketplace (Delta Sharing) �
 | Consumption-GPU-NC24-A100 | 1× A100 | ~$3.67/hr | ~$0.03 | $0 |
 
 **Cross-region storage decision (pending):** GPU compute in East US must reach eastus2 private ADLS. Options: (A) cross-region private endpoint = per-run egress; (B) one-time copy ~1.8TB Volve to East US (~$36 one-time + ~$33/mo duplicate, or $0 if full relocate). Recommend relocate stack to East US once quota approved. **Blocked on quota ticket; app-team CUDA image issue deferred until GPU confirmed.**
-
----
-
-### Session 2026-06-26 (cont.) — WAF false-positive fix routed + legacy demo stack decommissioned
-
-**Chat 2nd-message bug = ALZ WAF false positive (not app, not our IaC).** HAR + AFD WAF logs proved the shared ALZ Front Door (`alz-endpoint-prod-aifx2i`, WAF `alzwafprod`, DRS 2.1, Prevention) blocks the 2nd `/gradio_api/queue/join` POST: SQLI rules 942300/942340/942370 + MS-ThreatIntel-SQLI 99031002/99031004 match the tool-call echo `get_well_data(survey_id='volve-st10010')` in the JSON body -> anomaly rule 949110 Blocks (403 HTML -> "Unexpected token '<'"). WAF is platform-managed; filed **alz-mgmt#39** (WAF Rule Tuning Request, scoped exclusion) per cross-team model. Tracked in infra #18.
-
-**Confirmed live PoC ingress = ALZ AFD/WAF** (`alz-afd-prod-aifx2i` has deepseismic2-api/ui origin groups). Intended cross-team IaC ownership.
-
-**Decommissioned defunct `afd-apim-private-demo` stack** (separate project, tag `project=afd-apim-private-demo`, created 2026-05-12, NOT in this repo, never fronted deepseismic2). Deleted entire RG `rg-afd-apim-private-demo-dev-wus2`:
-
-| Resource | SKU | Est. /mo reclaimed |
-|----------|-----|--------------------|
-| Azure Front Door (`demo-afd-dev-pf7hv5`) | Premium | **~$330/mo** (base) |
-| WAF policy `demowafdev` | (with AFD Premium) | included |
-| API Management (`demo-apim-dev`) | Developer | **~$50/mo** |
-| AKS (`demo-aks-dev`, was Stopped) | 2x D2s_v5 | ~$0 stopped (disks ~$3/mo) |
-| Log Analytics + Sentinel, KV, VNet, PE, private DNS | — | ~$5-15/mo |
-| **Total reclaimed** | | **~$385-400/mo** |
-
-Notes: Key Vault `demo-kv-dev-pf7hv5` has purge-protection ON -> remains soft-deleted (free) until retention expiry; cannot force-purge. APIM soft-deleted (purge after to reclaim name). No VNet peerings/locks; clean delete.
