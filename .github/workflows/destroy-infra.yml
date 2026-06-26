@@ -9,6 +9,7 @@ on:
         default: rg-deepseismic2-dev
 
 permissions:
+  id-token: write
   contents: read
 
 jobs:
@@ -16,10 +17,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Azure login
+      - name: Azure login (OIDC via UAMI)
         uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Delete resource group
         uses: azure/cli@v2
