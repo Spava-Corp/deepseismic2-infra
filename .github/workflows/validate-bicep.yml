@@ -26,10 +26,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -sLo bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
-          chmod +x bicep
-          sudo mv bicep /usr/local/bin/bicep
-          bicep --version
+          az bicep install
+          echo "$HOME/.azure/bin" >> "$GITHUB_PATH"
+          "$HOME/.azure/bin/bicep" --version
 
       - name: Build Bicep
         shell: bash
