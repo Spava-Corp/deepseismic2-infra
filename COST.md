@@ -15,6 +15,7 @@ Tracks AI (session) and Azure runtime costs per significant operation.
 | 2026-06-25 | Deploy app v0.5.0 + live-inference validation (#14) | ~$3 (Opus coordinator) | ~$0.30 (API @ 4vCPU/8GiB ~50 min for inference runs, then reverted) | v0.5.0 live; real-data viewer works; checkpoint delivered; live-inference blockers → app#19/#7 |
 | 2026-06-26 | Deploy app v0.6.0 — OOM fix + live demo working (#15) | ~$2 (Opus coordinator) | ~$0.20 one-time inference + ~$20/mo ongoing (API 0.5→1 vCPU / 1→2 GiB) | Live bounded fault detection completes w/o OOM; overlay + storage browser verified; model quality pending app#7 |
 | 2026-06-26 | Fix UI→API internal connectivity + triage 2 app UI bugs | ~$1.50 (Opus coordinator) | $0 (config-only) | API ingress external→internal (eada90f) fixed browse SSL EOF; UI sticky-sessions/single-replica hardening (2bcf9f1); filed app#20 (slider 422) + app#21 (patch_size>volume) — both app-side, no infra fix |
+| 2026-06-26 | Migrate CI/CD auth SP→UAMI OIDC + automate ACR import (#10) | ~$2 (Opus coordinator) | $0 (no new resources; UAMI is free) | UAMI id-github-deploy-deepseismic2 + 2 FICs + RG RBAC (Contributor + RBAC Admin); 3 workflows on OIDC (PR #16); fixed validate-bicep (az bicep install); verified PR what-if + main deploy green; AZURE_CREDENTIALS secret deleted; corrected sub→6a170127 (Spava Corp tenant) |
 
 ### F3 Seed — Azure Runtime Costs (2026-06-24)
 
