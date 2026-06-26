@@ -183,6 +183,13 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
         external: true
         targetPort: 7860
         transport: 'auto'
+        // Gradio's event queue is stateful: a UI action POSTs an event then a
+        // follow-up request streams the result. Sticky sessions keep both on the
+        // same replica; without it the follow-up can hit another replica and return
+        // an HTML error page (browser shows "Unexpected token '<'").
+        stickySessions: {
+          affinity: 'sticky'
+        }
       }
     }
     template: {
@@ -223,8 +230,11 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
         }
       ]
       scale: {
+        // Single replica for the stateful Gradio queue: avoids cross-replica
+        // routing of queued events entirely (demo load is light). Sticky sessions
+        // above are belt-and-suspenders should this ever be raised.
         minReplicas: 1
-        maxReplicas: 3
+        maxReplicas: 1
       }
     }
   }
