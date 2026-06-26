@@ -19,7 +19,7 @@ All three CI/CD workflows (`deploy-infra.yml`, `destroy-infra.yml`, `validate-bi
 | Name | `id-github-deploy-deepseismic2` |
 | Resource Group | `rg-deepseismic2-dev` |
 | Location | `eastus2` |
-| Subscription | `0832b3b6-22b3-4c47-8d8b-572054b97257` |
+| Subscription | `6a170127-f4d5-4706-af95-e957af9cbcff` |
 
 **Why `rg-deepseismic2-dev`?** This is the only RG in use for this PoC. A dedicated identity RG adds overhead with no benefit at this scale. If the project grows to multi-env, revisit.
 
@@ -72,8 +72,8 @@ The UAMI requires the same effective permissions as the existing SP (`c0f8781f-9
 
 | Role | Scope | Justification |
 |------|-------|---------------|
-| **Contributor** | `/subscriptions/0832b3b6-22b3-4c47-8d8b-572054b97257/resourceGroups/rg-deepseismic2-dev` | Deploy all resources within the RG. Scoped to RG (tighter than the SP's current sub-level grant). |
-| **Role Based Access Control Administrator** | `/subscriptions/0832b3b6-22b3-4c47-8d8b-572054b97257/resourceGroups/rg-deepseismic2-dev` | `bicep/modules/rbac.bicep` creates role assignments on the storage account. |
+| **Contributor** | `/subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev` | Deploy all resources within the RG. Scoped to RG (tighter than the SP's current sub-level grant). |
+| **Role Based Access Control Administrator** | `/subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev` | `bicep/modules/rbac.bicep` creates role assignments on the storage account. |
 
 **Least-privilege improvement:** The existing SP has Contributor at subscription scope. The UAMI will have Contributor scoped only to `rg-deepseismic2-dev`. This is sufficient because `deploy-infra.yml` creates the RG with `az group create` — but `az group create` requires subscription-level write. Two options:
 
@@ -94,13 +94,13 @@ az role assignment create \
   --assignee-object-id $UAMI_PRINCIPAL_ID \
   --assignee-principal-type ServicePrincipal \
   --role Contributor \
-  --scope /subscriptions/0832b3b6-22b3-4c47-8d8b-572054b97257/resourceGroups/rg-deepseismic2-dev
+  --scope /subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev
 
 az role assignment create \
   --assignee-object-id $UAMI_PRINCIPAL_ID \
   --assignee-principal-type ServicePrincipal \
   --role "Role Based Access Control Administrator" \
-  --scope /subscriptions/0832b3b6-22b3-4c47-8d8b-572054b97257/resourceGroups/rg-deepseismic2-dev
+  --scope /subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev
 ```
 
 ---
@@ -150,7 +150,7 @@ permissions:
 |----------|-------|
 | `AZURE_CLIENT_ID` | *(UAMI client ID — output of `az identity show --query clientId`)* |
 | `AZURE_TENANT_ID` | *(tenant ID from `az identity show --query tenantId`, or known: look up from subscription)* |
-| `AZURE_SUBSCRIPTION_ID` | `0832b3b6-22b3-4c47-8d8b-572054b97257` |
+| `AZURE_SUBSCRIPTION_ID` | `6a170127-f4d5-4706-af95-e957af9cbcff` |
 
 ### Remove (after cutover verified):
 
