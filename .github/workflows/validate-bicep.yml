@@ -27,8 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           az bicep install
-          echo "$HOME/.azure/bin" >> "$GITHUB_PATH"
-          "$HOME/.azure/bin/bicep" --version
+          az bicep version
 
       - name: Build Bicep
         shell: bash
@@ -36,7 +35,7 @@ jobs:
           set -euo pipefail
           while IFS= read -r file; do
             echo "Building $file"
-            bicep build "$file"
+            az bicep build --file "$file"
           done < <(find bicep -name '*.bicep' -type f | sort)
 
       - name: Lint Bicep
@@ -45,7 +44,7 @@ jobs:
           set -euo pipefail
           while IFS= read -r file; do
             echo "Linting $file"
-            bicep lint "$file"
+            az bicep lint --file "$file"
           done < <(find bicep -name '*.bicep' -type f | sort)
 
       - name: Azure login (OIDC via UAMI)
