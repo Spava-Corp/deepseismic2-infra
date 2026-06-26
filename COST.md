@@ -92,3 +92,24 @@ Full Equinor Volve dataset copied from Databricks Marketplace (Delta Sharing) �
 **Deprovisioned (one-time-load resources removed):** Databricks workspace `dbw-deepseismic2-dev` + managed RG `rg-dbw-deepseismic2-dev-managed` deleted → **$0 ongoing**. Interactive cluster terminated. SAS secret deleted. Storage re-secured (`defaultAction=Deny`, `publicNetworkAccess=Disabled`).
 
 **Recommendation:** apply a lifecycle policy to tier `raw/volve/` to Cool after 30 days (saves ~$15/mo) and Archive the prestack gathers (~$30+/mo of the volume). Net steady-state seismic storage ≈ $18–33/mo (~1% of budget).
+
+---
+
+### Session 2026-06-26 — v0.6.3 deploy + GPU quota investigation
+
+**Deployed v0.6.3** (app `5266e2a`): cumulative chat-422 fix (app#22) + App Insights SDK hook (app#23). Deploy Infra run 28263476696 green; UI/API serving new digests.
+
+**GPU acceleration investigation (read-only):**
+- eastus2 (our region for env + apps + private ADLS) has **no GPU workload profiles** — serverless GPU unavailable here.
+- Nearest GPU region: **East US** (serverless `Consumption-GPU-NC8as-T4` + `-NC24-A100`); also westus3, swedencentral, australiaeast, westeurope.
+- All GPU family quota = **0**; self-service `az quota` auto-approval declined (`QuotaNotAvailableForResource`, capacity-gated).
+- **Filed quota support ticket `2606260040007648`** (free, Azure Internal plan): Standard NCASv3_T4 Family → 8 vCPUs in East US. SLA ~8 business hrs.
+
+**GPU cost projection (East US, serverless, scale-to-zero, per-second):**
+
+| SKU | GPU | ~Rate | Per ~30s inference | Idle |
+|-----|-----|-------|--------------------|------|
+| Consumption-GPU-NC8as-T4 | 1× T4 | ~$0.53/hr | < $0.01 | $0 |
+| Consumption-GPU-NC24-A100 | 1× A100 | ~$3.67/hr | ~$0.03 | $0 |
+
+**Cross-region storage decision (pending):** GPU compute in East US must reach eastus2 private ADLS. Options: (A) cross-region private endpoint = per-run egress; (B) one-time copy ~1.8TB Volve to East US (~$36 one-time + ~$33/mo duplicate, or $0 if full relocate). Recommend relocate stack to East US once quota approved. **Blocked on quota ticket; app-team CUDA image issue deferred until GPU confirmed.**
