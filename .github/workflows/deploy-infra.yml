@@ -62,16 +62,21 @@ jobs:
             [ -z "$API_SRC" ] && API_SRC="ghcr.io/x3nc0n/deepseismic2-api:${ACR_TAG}"
             [ -z "$UI_SRC" ] && UI_SRC="ghcr.io/x3nc0n/deepseismic2-ui:${ACR_TAG}"
 
+            # Username for GHCR token auth defaults to the package owner; only
+            # the read:packages PAT (secrets.GHCR_PAT) must be configured.
+            GHCR_USER='${{ secrets.GHCR_USERNAME }}'
+            [ -z "$GHCR_USER" ] && GHCR_USER="x3nc0n"
+
             echo "Importing API: $API_SRC -> ${ACR_NAME}/deepseismic2-api:${ACR_TAG}"
             az acr import -n "$ACR_NAME" --source "$API_SRC" \
               --image "deepseismic2-api:${ACR_TAG}" \
-              --username "${{ secrets.GHCR_USERNAME }}" \
+              --username "$GHCR_USER" \
               --password "${{ secrets.GHCR_PAT }}" --force
 
             echo "Importing UI:  $UI_SRC -> ${ACR_NAME}/deepseismic2-ui:${ACR_TAG}"
             az acr import -n "$ACR_NAME" --source "$UI_SRC" \
               --image "deepseismic2-ui:${ACR_TAG}" \
-              --username "${{ secrets.GHCR_USERNAME }}" \
+              --username "$GHCR_USER" \
               --password "${{ secrets.GHCR_PAT }}" --force
 
             API_DIGEST=$(az acr repository show -n "$ACR_NAME" --image "deepseismic2-api:${ACR_TAG}" --query digest -o tsv)
