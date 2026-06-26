@@ -222,6 +222,10 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'DEEPSEISMIC_DATA_BACKEND'
               value: 'azure'
             }
+            {
+              name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+              value: appInsightsConnectionString
+            }
           ]
           resources: {
             cpu: json('0.5')
@@ -275,7 +279,7 @@ resource preprocessJob 'Microsoft.App/jobs@2024-03-01' = {
               value: storageAccountName
             }
             {
-              name: 'APPINSIGHTS_CONNECTION_STRING'
+              name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
               value: appInsightsConnectionString
             }
           ]
@@ -373,7 +377,7 @@ resource bakeJob 'Microsoft.App/jobs@2024-03-01' = {
               value: storageAccountName
             }
             {
-              name: 'APPINSIGHTS_CONNECTION_STRING'
+              name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
               value: appInsightsConnectionString
             }
           ]
