@@ -5,13 +5,28 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      acr_tag:
+        description: 'Tag to apply in ACR (e.g. v0.6.1). Leave blank to skip image import and deploy the digests already pinned in dev.bicepparam.'
+        required: false
+        default: ''
+      ghcr_api_ref:
+        description: 'GHCR source ref for the API image. Defaults to ghcr.io/x3nc0n/deepseismic2-api:<acr_tag>.'
+        required: false
+        default: ''
+      ghcr_ui_ref:
+        description: 'GHCR source ref for the UI image. Defaults to ghcr.io/x3nc0n/deepseismic2-ui:<acr_tag>.'
+        required: false
+        default: ''
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   RESOURCE_GROUP: rg-deepseismic2-dev
   LOCATION: eastus2
+  ACR_NAME: acrdeepseismic2devmx5otn
+  ACR_LOGIN_SERVER: acrdeepseismic2devmx5otn.azurecr.io
 
 jobs:
   deploy:
@@ -25,6 +40,78 @@ jobs:
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      # ---------------------------------------------------------------------
+      # Import the app team's GHCR images into ACR as the deploy service
+      # principal (secrets.AZURE_CREDENTIALS) so no human PIM elevation is
+      # needed. Only runs on a manual workflow_dispatch that supplies acr_tag.
+      # GHCR packages are private, so the source pull is authenticated with a
+      # read:packages PAT (secrets.GHCR_USERNAME / secrets.GHCR_PAT).
+      # ---------------------------------------------------------------------
+      - name: Import app images (GHCR -> ACR)
+        id: import
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.acr_tag != '' }}
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            set -euo pipefail
+            ACR_TAG='${{ inputs.acr_tag }}'
+            API_SRC='${{ inputs.ghcr_api_ref }}'
+            UI_SRC='${{ inputs.ghcr_ui_ref }}'
+            [ -z "$API_SRC" ] && API_SRC="ghcr.io/x3nc0n/deepseismic2-api:${ACR_TAG}"
+            [ -z "$UI_SRC" ] && UI_SRC="ghcr.io/x3nc0n/deepseismic2-ui:${ACR_TAG}"
+
+            echo "Importing API: $API_SRC -> ${ACR_NAME}/deepseismic2-api:${ACR_TAG}"
+            az acr import -n "$ACR_NAME" --source "$API_SRC" \
+              --image "deepseismic2-api:${ACR_TAG}" \
+              --username "${{ secrets.GHCR_USERNAME }}" \
+              --password "${{ secrets.GHCR_PAT }}" --force
+
+            echo "Importing UI:  $UI_SRC -> ${ACR_NAME}/deepseismic2-ui:${ACR_TAG}"
+            az acr import -n "$ACR_NAME" --source "$UI_SRC" \
+              --image "deepseismic2-ui:${ACR_TAG}" \
+              --username "${{ secrets.GHCR_USERNAME }}" \
+              --password "${{ secrets.GHCR_PAT }}" --force
+
+            API_DIGEST=$(az acr repository show -n "$ACR_NAME" --image "deepseismic2-api:${ACR_TAG}" --query digest -o tsv)
+            UI_DIGEST=$(az acr repository show -n "$ACR_NAME" --image "deepseismic2-ui:${ACR_TAG}" --query digest -o tsv)
+            API_REF="${ACR_LOGIN_SERVER}/deepseismic2-api@${API_DIGEST}"
+            UI_REF="${ACR_LOGIN_SERVER}/deepseismic2-ui@${UI_DIGEST}"
+            echo "Resolved API digest: $API_REF"
+            echo "Resolved UI digest:  $UI_REF"
+            echo "api_ref=$API_REF" >> "$GITHUB_OUTPUT"
+            echo "ui_ref=$UI_REF" >> "$GITHUB_OUTPUT"
+
+      # ---------------------------------------------------------------------
+      # Pin the freshly-resolved digests into dev.bicepparam and commit them
+      # back (skip ci to avoid re-triggering this workflow). The same run then
+      # deploys the updated file below, keeping git as the source of truth.
+      # ---------------------------------------------------------------------
+      - name: Pin digests in dev.bicepparam
+        if: ${{ steps.import.outcome == 'success' && steps.import.outputs.api_ref != '' }}
+        env:
+          API_REF: ${{ steps.import.outputs.api_ref }}
+          UI_REF: ${{ steps.import.outputs.ui_ref }}
+          ACR_TAG: ${{ inputs.acr_tag }}
+        run: |
+          set -euo pipefail
+          PARAM=bicep/parameters/dev.bicepparam
+          for p in backendImage preprocessJobImage inferenceJobImage bakeJobImage; do
+            sed -i -E "s#(param ${p} = ').*(')#\1${API_REF}\2#" "$PARAM"
+          done
+          sed -i -E "s#(param frontendImage = ').*(')#\1${UI_REF}\2#" "$PARAM"
+          echo "----- updated image params -----"
+          grep -E "param (backend|frontend|preprocessJob|inferenceJob|bakeJob)Image" "$PARAM"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$PARAM"
+          if git diff --cached --quiet; then
+            echo "No digest changes to commit."
+          else
+            git commit -m "chore(deploy): pin ${ACR_TAG} image digests [skip ci]"
+            git push || echo "::warning::Could not push digest pin (branch protection?); deploying updated working-tree file anyway."
+          fi
 
       - name: Ensure resource group exists
         uses: azure/cli@v2
