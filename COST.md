@@ -14,6 +14,7 @@ Tracks AI (session) and Azure runtime costs per significant operation.
 | 2026-06-25 | Volve 1.81 TB copy execution + ingest + deprovision (#11) | ~$6 (Opus coordinator, long firefight) | See "Volve — ACTUALS" below | 837/837 files copied & verified; ADB torn down |
 | 2026-06-25 | Deploy app v0.5.0 + live-inference validation (#14) | ~$3 (Opus coordinator) | ~$0.30 (API @ 4vCPU/8GiB ~50 min for inference runs, then reverted) | v0.5.0 live; real-data viewer works; checkpoint delivered; live-inference blockers → app#19/#7 |
 | 2026-06-26 | Deploy app v0.6.0 — OOM fix + live demo working (#15) | ~$2 (Opus coordinator) | ~$0.20 one-time inference + ~$20/mo ongoing (API 0.5→1 vCPU / 1→2 GiB) | Live bounded fault detection completes w/o OOM; overlay + storage browser verified; model quality pending app#7 |
+| 2026-06-26 | Fix UI→API internal connectivity + triage 2 app UI bugs | ~$1.50 (Opus coordinator) | $0 (config-only) | API ingress external→internal (eada90f) fixed browse SSL EOF; UI sticky-sessions/single-replica hardening (2bcf9f1); filed app#20 (slider 422) + app#21 (patch_size>volume) — both app-side, no infra fix |
 
 ### F3 Seed — Azure Runtime Costs (2026-06-24)
 
