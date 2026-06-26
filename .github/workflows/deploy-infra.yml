@@ -20,6 +20,7 @@ on:
         default: ''
 
 permissions:
+  id-token: write
   contents: write
 
 env:
@@ -36,14 +37,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Azure login
+      - name: Azure login (OIDC via UAMI)
         uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       # ---------------------------------------------------------------------
-      # Import the app team's GHCR images into ACR as the deploy service
-      # principal (secrets.AZURE_CREDENTIALS) so no human PIM elevation is
+      # Import the app team's GHCR images into ACR as the deploy UAMI
+      # (OIDC, vars.AZURE_CLIENT_ID) so no human PIM elevation is
       # needed. Only runs on a manual workflow_dispatch that supplies acr_tag.
       # GHCR packages are private, so the source pull is authenticated with a
       # read:packages PAT (secrets.GHCR_USERNAME / secrets.GHCR_PAT).
@@ -117,16 +120,6 @@ jobs:
             git commit -m "chore(deploy): pin ${ACR_TAG} image digests [skip ci]"
             git push || echo "::warning::Could not push digest pin (branch protection?); deploying updated working-tree file anyway."
           fi
-
-      - name: Ensure resource group exists
-        uses: azure/cli@v2
-        with:
-          azcliversion: latest
-          inlineScript: |
-            az group create \
-              --name "$RESOURCE_GROUP" \
-              --location "$LOCATION" \
-              --tags project=deepseismic2 environment=dev owner=jospaid managedBy=github-actions
 
       - name: Validate template
         uses: azure/cli@v2

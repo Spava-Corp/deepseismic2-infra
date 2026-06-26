@@ -7,6 +7,7 @@ on:
       - '.github/workflows/validate-bicep.yml'
 
 permissions:
+  id-token: write
   contents: read
 
 env:
@@ -42,25 +43,14 @@ jobs:
             bicep lint "$file"
           done < <(find bicep -name '*.bicep' -type f | sort)
 
-      - name: Azure login
-        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
+      - name: Azure login (OIDC via UAMI)
         uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-
-      - name: Ensure resource group exists for what-if
-        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
-        uses: azure/cli@v2
-        with:
-          azcliversion: latest
-          inlineScript: |
-            az group create \
-              --name "$RESOURCE_GROUP" \
-              --location "$LOCATION" \
-              --tags project=deepseismic2 environment=dev owner=jospaid managedBy=github-actions
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: What-if
-        if: ${{ secrets.AZURE_CREDENTIALS != '' }}
         uses: azure/cli@v2
         with:
           azcliversion: latest
