@@ -1,5 +1,6 @@
 targetScope = 'resourceGroup'
 
+// CI: validate OIDC login + what-if via github-pull-request FIC (UAMI migration)
 @description('Deployment environment name.')
 param environment string = 'dev'
 
