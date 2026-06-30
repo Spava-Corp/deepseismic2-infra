@@ -150,3 +150,41 @@ jobs:
               --resource-group "$RESOURCE_GROUP" \
               --name "deepseismic2-dev-${{ github.run_number }}" \
               --query properties.outputs
+
+      # ---------------------------------------------------------------------
+      # Garbage-collect stale Container App revisions.
+      #
+      # The UI agent holds chat state in a process-wide in-memory singleton, so
+      # a single corrupted turn (app x3nc0n/deepseismic2#25) wedges that pod
+      # until its process is killed. In Single revision mode older revisions are
+      # *supposed* to deactivate automatically, but in practice (and with the
+      # altered `containerapp` CLI extension) they linger as ACTIVE revisions
+      # with live pods. Combined with the UI ingress's sticky sessions, AFD then
+      # keeps routing some clients to a stale/wedged pod even though the newest
+      # revision serves 100% of traffic.
+      #
+      # This step deactivates every active revision except the newest one for
+      # each Container App, so exactly one fresh pod survives a deploy. It is
+      # best-effort and never fails the deploy.
+      # ---------------------------------------------------------------------
+      - name: Garbage-collect stale revisions
+        continue-on-error: true
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            set -uo pipefail
+            for app in $(az containerapp list -g "$RESOURCE_GROUP" --query "[].name" -o tsv); do
+              latest=$(az containerapp revision list -g "$RESOURCE_GROUP" -n "$app" \
+                --query "reverse(sort_by([?properties.active], &properties.createdTime))[0].name" -o tsv)
+              [ -z "$latest" ] && { echo "$app: no active revisions, skipping"; continue; }
+              echo "$app: keeping newest active revision $latest"
+              for rev in $(az containerapp revision list -g "$RESOURCE_GROUP" -n "$app" \
+                --query "[?properties.active].name" -o tsv); do
+                if [ "$rev" != "$latest" ]; then
+                  echo "$app: deactivating stale revision $rev"
+                  az containerapp revision deactivate -g "$RESOURCE_GROUP" -n "$app" --revision "$rev" \
+                    || echo "::warning::could not deactivate $rev"
+                fi
+              done
+            done

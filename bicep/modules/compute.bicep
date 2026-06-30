@@ -187,6 +187,10 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
         // follow-up request streams the result. Sticky sessions keep both on the
         // same replica; without it the follow-up can hit another replica and return
         // an HTML error page (browser shows "Unexpected token '<'").
+        // NOTE: sticky affinity also means a stale/wedged pod keeps serving its
+        // pinned clients. The Deploy Infra pipeline runs a revision GC step that
+        // deactivates all but the newest active revision after every deploy, so a
+        // wedged pod (app #25) cannot linger. See docs/ui-chat-wedge-recovery.md.
         stickySessions: {
           affinity: 'sticky'
         }
