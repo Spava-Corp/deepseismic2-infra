@@ -11,7 +11,11 @@ param containerAppsSubnetPrefix = '10.0.0.0/23'
 param privateEndpointsSubnetPrefix = '10.0.2.0/24'
 param enableContainerRegistryPrivateEndpoint = false
 param backendImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:6ea2b6011b43444d830fcdf785ccb8b221035b7ca6e1a30facfba6fd1412647b'
-param frontendImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-ui@sha256:221f8f381ab7ff901ae8c1290f2f4cef0540c1ad564585febd80d92e86c8196f'
+// ROLLBACK 2026-06-30: v0.6.4 UI image (221f8f) crash-loops — unpinned `gradio>=4.40.0`
+// baked Gradio 6.0, which removed gr.Chatbot(type=...) -> TypeError at startup. Pinned back to
+// the last-healthy v0.6.3-era UI (05743eea) to keep the demo up. Re-pin forward once the app team
+// ships a gradio<6 pin (x3nc0n/deepseismic2 issue). API stays on v0.6.4.
+param frontendImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-ui@sha256:05743eea2bc41320409d48f76d035741bfb87bac43a115d84e001850e034b645'
 param preprocessJobImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:6ea2b6011b43444d830fcdf785ccb8b221035b7ca6e1a30facfba6fd1412647b'
 param inferenceJobImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:6ea2b6011b43444d830fcdf785ccb8b221035b7ca6e1a30facfba6fd1412647b'
 param bakeJobImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:6ea2b6011b43444d830fcdf785ccb8b221035b7ca6e1a30facfba6fd1412647b'
