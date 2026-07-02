@@ -144,3 +144,12 @@ Restarted UI container revisions (0000021/0000020) at user request to clear the 
 The v0.6.4 UI image (`deepseismic2-ui@sha256:221f8f…`) **crash-looped** and took the hosted demo down: `pyproject.toml` pins `gradio>=4.40.0` (no upper bound), so the build baked **Gradio 6.0**, which removed `gr.Chatbot(type=...)` (the app#22 fix) → `TypeError: Chatbot.__init__() got an unexpected keyword argument 'type'` at startup → Container Apps startup probe fails → revision never `Running`. The prior image (`568ad85e…`) had the same defect.
 
 **Restored** by rolling the UI back to the last-healthy pre-Gradio-6 image (`sha256:05743eea…`, v0.6.3-era) via `az containerapp update --image` (runtime op on our own resource, new revision `--0000023`, pod `Running`, chat verified end-to-end). Aligned IaC by re-pinning `frontendImage=05743eea…` in `dev.bicepparam` (`[skip ci]`; API stays v0.6.4). Filed **x3nc0n/deepseismic2#30** for the permanent app fix (pin `gradio<6` + lock UI deps). **No recurring cost change** (rollback is a one-time revision swap).
+
+### Session 2026-07-02 — EastUS T4 GPU training environment (satellite stack)
+
+Quota team has **NVIDIA T4 GPUs available in EastUS only**. Rather than migrate the whole EastUS2 stack, we stand up a small **isolated GPU training environment in EastUS** and keep serving/inference in EastUS2 — model weights are portable, so we train in EastUS and load the weights for inference in EastUS2.
+
+New IaC: `bicep/train-eastus/main.bicep` (self-contained, decoupled from `bicep/main.bicep`). Deployed to new RG **rg-deepseismic2-train-eastus** (SC-OnlineLZ-00, EastUS): a Log Analytics workspace + a Container Apps **managed environment** `cae-deepseismic2-train-dev` in **workload-profiles mode** (base Consumption profile only for now). Handed the quota team the ME resourceId:
+`/subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-train-eastus/providers/Microsoft.App/managedEnvironments/cae-deepseismic2-train-dev`
+
+The **T4 GPU workload profile is added after** the quota team grants capacity (adding an NC-family profile requires quota first). **Cost so far ≈ $0** (empty ME + LAW have no meaningful standing charge; GPU cost begins only when a T4 profile runs a training job). Open item: training in EastUS needs read/write access to the EastUS2 private storage (`publicNetworkAccess=Disabled`, AAD/SAS only) — resolve via user-delegation SAS or a temporary rule when we wire up the training job.
