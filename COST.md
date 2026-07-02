@@ -153,3 +153,7 @@ New IaC: `bicep/train-eastus/main.bicep` (self-contained, decoupled from `bicep/
 `/subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-train-eastus/providers/Microsoft.App/managedEnvironments/cae-deepseismic2-train-dev`
 
 The **T4 GPU workload profile is added after** the quota team grants capacity (adding an NC-family profile requires quota first). **Cost so far ≈ $0** (empty ME + LAW have no meaningful standing charge; GPU cost begins only when a T4 profile runs a training job). Open item: training in EastUS needs read/write access to the EastUS2 private storage (`publicNetworkAccess=Disabled`, AAD/SAS only) — resolve via user-delegation SAS or a temporary rule when we wire up the training job.
+
+### Session 2026-07-02 (cont.) — Pre-staged T4 GPU profile + training job
+
+Pre-staged Phase 2 so it's a one-command deploy once the quota team grants T4 capacity. `bicep/train-eastus/main.bicep` now defines a serverless **T4 GPU workload profile** (`Consumption-GPU-NC8as-T4`, 8 vCPU / 56 GiB / 1× T4) and a manual **training job** (`job-deepseismic2-train-dev`, runs `deepseismic.training.train --device cuda --data-mode zarr --storage-backend azure` on the API image), both gated behind `enableGpuProfile`/`enableTrainingJob` (default false). `gpu.bicepparam` flips them on. Runbook: `docs/gpu-training-eastus.md` (flip-on + AcrPull/Storage RBAC + storage network path). **No cost change** — serverless GPU bills only while a replica runs; nothing deployed yet for Phase 2.
