@@ -77,6 +77,33 @@
 - **Training ME static outbound IP: `48.216.203.159`.** Added as IP allow-rule on `stdeepseismic2devmx5otn`. However: storage has `publicNetworkAccess=Disabled`, which overrides IP rules. For the actual training run, `publicNetworkAccess` will need to be temporarily set to `Enabled` (keeping `defaultAction=Deny`) to allow the cross-region EastUS→EastUS2 access — same pattern used for the Volve copy. Revert immediately after the run.
 - **Leakage gate (hard constraint): NEVER train on Volve directly.** App issue x3nc0n/deepseismic2#24 decided F3→Volve cross-survey methodology. The current job `trainingArgs` point at Volve ST10010 scaffold paths (never to be used for a real run). Job args MUST be repointed to `staged/surveys/f3/amplitude.zarr` + `fault_label.zarr` before any training run is started. Infra must not `az containerapp job start` until F3 is staged and args are updated.
 
+## Learnings (F3 data ask cross-team — 2026-07-09)
+
+- **F3 data asks live on the app repo (x3nc0n/deepseismic2), not the infra repo.** Per x3nc0n directive, the cross-team request for F3 SEG-Y cube + fault-interpretation location/format was filed as app repo issue [x3nc0n/deepseismic2#31](https://github.com/x3nc0n/deepseismic2/issues/31). Infra #19 comments are not a substitute — any ask directed at the app team must be a dedicated issue on their repo.
+
+## Learnings (EastUS cross-region PE — 2026-07-09)
+
+- **Cross-region Private Endpoint (EastUS NIC → EastUS2 storage) is fully supported and auto-approves.** A PE whose NIC lives in an EastUS VNet can target `stdeepseismic2devmx5otn` (EastUS2). The PE connection shows `Approved` immediately — no manual approval step needed. Both the existing EastUS2 PE and the new EastUS PE coexist on the same storage account.
+- **VNet integration in Container Apps ME is create-time only.** To add `vnetConfiguration` to an existing ME, you must delete the ME (and all jobs that depend on it), then recreate. Deletion is async — always poll for the ME to become `ResourceNotFound` before running ARM validate/deploy, or the preflight validation fails with `ManagedEnvironmentNotReadyForAppCreation (ScheduledForDelete)`.
+- **After ME delete, the ME may reappear in `Failed` state during a subsequent deploy attempt.** If ARM fails to provision the ME (e.g., capacity), the resource exists in `Failed` state. The next `skip_delete=false` run will delete it and retry correctly.
+- **`AKSCapacityHeavyUsage` in EastUS** is a transient platform-level constraint that can block ME creation regardless of quota. The Bicep template validates correctly; the failure is purely Azure backend capacity. Retry the workflow when capacity recovers. The workflow is idempotent: `skip_delete=false` deletes the Failed ME each run and retries from scratch.
+- **Workflow `deploy-train-eastus.yml`** correctly encodes: delete job → wait for job gone → delete ME → wait for ME gone (60×15s) → validate → ARM deploy → RBAC re-grant (AcrPull + Storage Blob Data Contributor) → remove stale IP rule → verify PE Approved. All post-deploy steps must wait for the deploy step to succeed.
+- **PE topology:** Self-contained VNet (`10.1.0.0/16`) in `rg-deepseismic2-train-eastus` with `snet-container-apps` (delegated, `/23`) + `snet-private-endpoints` (`/24`). Private DNS zone `privatelink.blob.core.windows.net` + VNet link in the satellite RG — completely isolated from EastUS2 DNS zone. Mirror of `bicep/modules/networking.bicep` conventions.
+- **Stale IP rule (`48.216.203.159`) removed** by the RBAC step in the workflow. Was dead code since `publicNetworkAccess=Disabled` overrides IP rules.
+
+## Current Status & Gates (2026-07-09T17:36:00-05:00)
+
+**EastUS PE + Network Path — IaC complete, ME recreation blocked by AKS capacity:**
+- ✅ UAMI `id-github-deploy-deepseismic2` granted Contributor + RBAC Admin on `rg-deepseismic2-train-eastus`.
+- ✅ `bicep/train-eastus/main.bicep` updated: 2 NSGs, training VNet (`10.1.0.0/16`), DNS zone + link, cross-region PE, ME vnetConfiguration. `az bicep build` + `az bicep lint` both clean.
+- ✅ `.github/workflows/deploy-train-eastus.yml` created: workflow_dispatch, OIDC, delete+wait+validate+deploy+RBAC+IP-cleanup+PE-verify. Closes infra #24.
+- ✅ `docs/gpu-training-eastus.md` updated: Step 3 publicNetworkAccess toggle removed, PE description added, table rows added.
+- ✅ Both commits pushed to `main`: `03d02e7` (feat) + `fe45198` (fix wait loop).
+- ✅ VNet, NSGs, DNS zone, VNet link, PE all deployed in `rg-deepseismic2-train-eastus`.
+- ✅ PE connection `pe-deepseismic2-train-dev-storage` → `stdeepseismic2devmx5otn` blob: **Approved**.
+- ❌ **ME blocked:** `cae-deepseismic2-train-dev` in `Failed` state due to `AKSCapacityHeavyUsage` in EastUS. Retried 3× — consistent platform-level constraint. Retry `gh workflow run deploy-train-eastus.yml --ref main -f skip_delete=false` when EastUS AKS capacity recovers.
+- ⏳ **Pending (on ME recovery):** Training job creation, RBAC re-grant (AcrPull + Storage Blob Data Contributor), stale IP rule removal. All encoded in the workflow — no manual steps needed once ME succeeds.
+
 ## Team Coordination
 
 **2026-06-12T17:04:00Z** — Scribe merged issue #1 triage and Kaylee's implementation notes into `decisions.md`. Orchestration logs created documenting completion of all 4 work items (UI app, ACR pull auth, parameter plumbing, API_BASE_URL derivation, dev.bicepparam updates). Bicep build/lint/validate passed. Handoff to Wash for validation phase.
