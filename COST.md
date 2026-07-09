@@ -157,3 +157,24 @@ The **T4 GPU workload profile is added after** the quota team grants capacity (a
 ### Session 2026-07-02 (cont.) — Pre-staged T4 GPU profile + training job
 
 Pre-staged Phase 2 so it's a one-command deploy once the quota team grants T4 capacity. `bicep/train-eastus/main.bicep` now defines a serverless **T4 GPU workload profile** (`Consumption-GPU-NC8as-T4`, 8 vCPU / 56 GiB / 1× T4) and a manual **training job** (`job-deepseismic2-train-dev`, runs `deepseismic.training.train --device cuda --data-mode zarr --storage-backend azure` on the API image), both gated behind `enableGpuProfile`/`enableTrainingJob` (default false). `gpu.bicepparam` flips them on. Runbook: `docs/gpu-training-eastus.md` (flip-on + AcrPull/Storage RBAC + storage network path). **No cost change** — serverless GPU bills only while a replica runs; nothing deployed yet for Phase 2.
+
+### Session 2026-07-09 — T4 GPU Phase 2 deployed (quota confirmed effective)
+
+**T4 quota confirmed in place.** Phase 2 fully deployed to `rg-deepseismic2-train-eastus` (see infra #19):
+
+| Resource | State |
+|---|---|
+| `Consumption-GPU-NC8as-T4` workload profile on `cae-deepseismic2-train-dev` | ✅ Attached (ME `provisioningState: Succeeded`) |
+| Manual training job `job-deepseismic2-train-dev` (system identity `7479d6f4-fa42-422e-84c2-86abca5b1ad6`) | ✅ Provisioned, idle |
+| AcrPull on `acrdeepseismic2devmx5otn` | ✅ Granted |
+| Storage Blob Data Contributor on `stdeepseismic2devmx5otn` | ✅ Granted |
+| Training ME outbound IP `48.216.203.159` added to storage IP allow-list | ✅ Done |
+
+**GPU cost model — serverless (`Consumption-GPU-NC8as-T4`), scale-to-zero:**
+
+| State | Cost |
+|---|---|
+| **Idle (no replica running)** | **$0** — serverless GPU profile bills only while a replica executes |
+| Per training run (~20 epochs, ~4h max) | ~$0.53/hr × ~4h ≈ **~$2.12/run** |
+
+The job is idle and will remain so until F3 seismic data is staged and job args are repointed from the Volve scaffold to F3 (methodology gate — see app#24). **Current standing GPU cost = $0.**
