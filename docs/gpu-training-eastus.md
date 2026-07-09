@@ -17,6 +17,8 @@ live EastUS2 environment.
 | GPU profile (Phase 2) | `Consumption-GPU-NC8as-T4` — 8 vCPU / 56 GiB / 1× T4 (serverless) |
 | Training job (Phase 2) | `job-deepseismic2-train-dev` (Manual trigger) |
 | Training image | `deepseismic2-api` (ships `deepseismic.training.train`) |
+| Training VNet | `vnet-deepseismic2-train-dev` (EastUS, `10.1.0.0/16`) |
+| Storage PE (EastUS) | `pe-deepseismic2-train-dev-storage` (blob, cross-region to EastUS2 storage) |
 
 **ME resourceId for the quota team:**
 
@@ -77,44 +79,14 @@ az role assignment create --subscription $SUB --assignee-object-id $PRINCIPAL `
   --role 'Storage Blob Data Contributor' --scope $ST_ID
 ```
 
-### 3. Give the training env a network path to the EastUS2 storage
+### 3. Network path — via Private Endpoint (no public toggle)
 
-> ⚠️ **`publicNetworkAccess=Disabled` overrides IP allow-rules.** An IP
-> allow-rule alone does **not** grant access when `publicNetworkAccess` is
-> `Disabled` — Azure evaluates the public-access flag first and rejects the
-> connection before any IP rule is consulted.
-
-The training ME's static outbound IP (`48.216.203.159`) is already on the
-storage account's IP allow-list. That rule will only take effect once
-`publicNetworkAccess` is re-enabled. The required sequence for each training run
-is:
-
-1. **Before the run** — set `publicNetworkAccess=Enabled` (IP rule + default
-   action Deny still in effect, so only the allow-listed IP is admitted):
-
-```powershell
-az storage account update --subscription $SUB `
-  -g rg-deepseismic2-dev --name stdeepseismic2devmx5otn `
-  --public-network-access Enabled
-# Verify the outbound IP rule is still present (added in Phase 2):
-az storage account network-rule list --subscription $SUB `
-  -g rg-deepseismic2-dev --account-name stdeepseismic2devmx5otn -o table
-```
-
-2. **Start the training run** (see Step 4 below).
-
-3. **After the run completes** — restore `Disabled` immediately:
-
-```powershell
-az storage account update --subscription $SUB `
-  -g rg-deepseismic2-dev --name stdeepseismic2devmx5otn `
-  --public-network-access Disabled
-```
-
-This is a transient, revert-after operation. The IP rule (`48.216.203.159`)
-added in Phase 2 remains on the account at all times and constrains access
-whenever `publicNetworkAccess` is re-enabled, so the exposure window is
-narrow (training runtime only).
+The training ME is VNet-integrated. A Private Endpoint
+(`pe-deepseismic2-train-dev-storage`) in the same RG connects directly to
+`stdeepseismic2devmx5otn` over the Azure backbone. No manual storage network-rule
+change is needed before or after a training run. The `publicNetworkAccess=Disabled`
+setting on the storage account is permanent and policy-enforced — do not attempt to
+override it.
 
 ### 4. Run training and collect the checkpoint
 
@@ -145,9 +117,6 @@ narrow (training runtime only).
 >
 > Only after this redeploy succeeds and the job's args reference F3 paths
 > may you proceed to `job start` below.
->
-> Also ensure `publicNetworkAccess=Enabled` on `stdeepseismic2devmx5otn`
-> before starting (see Step 3).
 
 ```powershell
 az containerapp job start --subscription $SUB -g $RG -n job-deepseismic2-train-dev

@@ -100,9 +100,25 @@ param trainingMemory string = '56Gi'
 @description('Training job replica timeout in seconds (default 4h).')
 param trainingReplicaTimeoutSeconds int = 14400
 
+@description('Address space for the training VNet. Must not overlap with 10.0.0.0/16 (EastUS2).')
+param vnetAddressSpace string = '10.1.0.0/16'
+
+@description('CIDR for the infrastructure subnet (delegated to Microsoft.App/environments). Minimum /27 for workload-profiles; use /23 to match EastUS2.')
+param containerAppsSubnetPrefix string = '10.1.0.0/23'
+
+@description('CIDR for the private endpoints subnet.')
+param privateEndpointsSubnetPrefix string = '10.1.2.0/24'
+
+@description('Resource ID of the storage account that the training job reads zarr from and writes checkpoints to.')
+param storageAccountId string = '/subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev/providers/Microsoft.Storage/storageAccounts/stdeepseismic2devmx5otn'
+
 var logAnalyticsName = 'log-${projectName}-train-${environment}'
 var containerEnvName = 'cae-${projectName}-train-${environment}'
 var trainingJobName = 'job-${projectName}-train-${environment}'
+var vnetName = 'vnet-${projectName}-train-${environment}'
+var containerAppsSubnetName = 'snet-container-apps'
+var privateEndpointsSubnetName = 'snet-private-endpoints'
+var storagePrivateEndpointName = 'pe-${projectName}-train-${environment}-storage'
 
 var baseWorkloadProfiles = [
   {
@@ -117,6 +133,128 @@ var gpuWorkloadProfiles = [
     workloadProfileType: gpuWorkloadProfileType
   }
 ]
+
+// ---- Networking ----
+
+resource containerAppsNsg 'Microsoft.Network/networkSecurityGroups@2023-09-01' = {
+  name: 'nsg-${containerAppsSubnetName}'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: [
+      {
+        name: 'AllowHTTPSInbound'
+        properties: {
+          priority: 100
+          direction: 'Inbound'
+          access: 'Allow'
+          protocol: 'Tcp'
+          sourceAddressPrefix: '*'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '443'
+        }
+      }
+    ]
+  }
+}
+
+resource privateEndpointsNsg 'Microsoft.Network/networkSecurityGroups@2023-09-01' = {
+  name: 'nsg-${privateEndpointsSubnetName}'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: []
+  }
+}
+
+resource trainingVnet 'Microsoft.Network/virtualNetworks@2023-09-01' = {
+  name: vnetName
+  location: location
+  tags: tags
+  properties: {
+    addressSpace: {
+      addressPrefixes: [ vnetAddressSpace ]
+    }
+    subnets: [
+      {
+        name: containerAppsSubnetName
+        properties: {
+          addressPrefix: containerAppsSubnetPrefix
+          networkSecurityGroup: { id: containerAppsNsg.id }
+          delegations: [
+            {
+              name: 'Microsoft.App.environments'
+              properties: { serviceName: 'Microsoft.App/environments' }
+            }
+          ]
+        }
+      }
+      {
+        name: privateEndpointsSubnetName
+        properties: {
+          addressPrefix: privateEndpointsSubnetPrefix
+          networkSecurityGroup: { id: privateEndpointsNsg.id }
+          privateEndpointNetworkPolicies: 'Disabled'
+        }
+      }
+    ]
+  }
+}
+
+// ---- Private DNS zone (blob) + link to training VNet ----
+
+resource storageBlobPrivateDnsZone 'Microsoft.Network/privateDnsZones@2020-06-01' = {
+  #disable-next-line no-hardcoded-env-urls
+  name: 'privatelink.blob.core.windows.net'
+  location: 'global'
+  tags: tags
+}
+
+resource storageBlobDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2020-06-01' = {
+  parent: storageBlobPrivateDnsZone
+  name: '${vnetName}-link'
+  location: 'global'
+  properties: {
+    registrationEnabled: false
+    virtualNetwork: { id: trainingVnet.id }
+  }
+}
+
+// ---- Private Endpoint for stdeepseismic2devmx5otn (cross-region: NIC in EastUS, target in EastUS2) ----
+
+resource storagePrivateEndpoint 'Microsoft.Network/privateEndpoints@2023-09-01' = {
+  name: storagePrivateEndpointName
+  location: location
+  tags: tags
+  properties: {
+    subnet: {
+      id: '${trainingVnet.id}/subnets/${privateEndpointsSubnetName}'
+    }
+    privateLinkServiceConnections: [
+      {
+        name: '${storagePrivateEndpointName}-connection'
+        properties: {
+          privateLinkServiceId: storageAccountId
+          groupIds: [ 'blob' ]
+        }
+      }
+    ]
+  }
+}
+
+resource storagePrivateDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2023-09-01' = {
+  parent: storagePrivateEndpoint
+  name: 'default'
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'blob'
+        properties: { privateDnsZoneId: storageBlobPrivateDnsZone.id }
+      }
+    ]
+  }
+}
 
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: logAnalyticsName
@@ -148,6 +286,10 @@ resource trainingEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' = {
     // Workload-profiles mode is required to host the serverless T4 GPU profile.
     // The GPU profile is only added once the quota team grants capacity.
     workloadProfiles: enableGpuProfile ? concat(baseWorkloadProfiles, gpuWorkloadProfiles) : baseWorkloadProfiles
+    vnetConfiguration: {
+      infrastructureSubnetId: '${trainingVnet.id}/subnets/${containerAppsSubnetName}'
+      internal: false   // job trigger API remains accessible; no HTTP ingress served
+    }
   }
 }
 
@@ -221,3 +363,9 @@ output trainingJobPrincipalId string = enableTrainingJob ? (trainingJob.?identit
 
 @description('Training job resource name (empty until enabled).')
 output trainingJobResourceName string = enableTrainingJob ? (trainingJob.?name ?? '') : ''
+
+@description('Resource ID of the EastUS training VNet.')
+output trainingVnetId string = trainingVnet.id
+
+@description('Resource ID of the storage private endpoint in EastUS.')
+output storagePrivateEndpointId string = storagePrivateEndpoint.id

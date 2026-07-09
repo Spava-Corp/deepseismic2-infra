@@ -1,0 +1,114 @@
+name: Deploy Train EastUS
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_delete:
+        description: 'Set to "true" to skip ME/job deletion (e.g., first-time deploy into a clean RG).'
+        required: false
+        default: 'false'
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TRAIN_RG: rg-deepseismic2-train-eastus
+  DEV_RG: rg-deepseismic2-dev
+  SUB: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  deploy-train-eastus:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login (OIDC via UAMI)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Delete existing ME + job so we can recreate with VNet integration.
+      # Skip on first deploy into an empty RG (skip_delete=true).
+      - name: Delete job + ME (for VNet recreate)
+        if: ${{ inputs.skip_delete != 'true' }}
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            set -euo pipefail
+            az containerapp job delete -g "$TRAIN_RG" -n job-deepseismic2-train-dev --yes --no-wait || true
+            # Wait for job deletion before removing ME
+            for i in $(seq 1 30); do
+              if ! az containerapp job show -g "$TRAIN_RG" -n job-deepseismic2-train-dev &>/dev/null; then
+                echo "Job deleted."; break
+              fi
+              echo "Waiting for job deletion ($i/30)..."; sleep 10
+            done
+            az containerapp env delete -g "$TRAIN_RG" -n cae-deepseismic2-train-dev --yes || true
+
+      - name: Validate template
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az deployment group validate \
+              --resource-group "$TRAIN_RG" \
+              --template-file bicep/train-eastus/main.bicep \
+              --parameters bicep/train-eastus/gpu.bicepparam
+
+      - name: Deploy train-eastus stack
+        id: deploy
+        uses: azure/arm-deploy@v2
+        with:
+          resourceGroupName: ${{ env.TRAIN_RG }}
+          template: ./bicep/train-eastus/main.bicep
+          parameters: ./bicep/train-eastus/gpu.bicepparam
+          deploymentName: deepseismic2-train-eastus-${{ github.run_number }}
+          failOnStdErr: false
+
+      - name: Re-grant RBAC + remove stale IP rule
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            set -euo pipefail
+            PRINCIPAL=$(az deployment group show -g "$TRAIN_RG" \
+              --name "deepseismic2-train-eastus-${{ github.run_number }}" \
+              --query properties.outputs.trainingJobPrincipalId.value -o tsv)
+            echo "Training job principal: $PRINCIPAL"
+
+            ACR_ID="/subscriptions/${SUB}/resourceGroups/${DEV_RG}/providers/Microsoft.ContainerRegistry/registries/acrdeepseismic2devmx5otn"
+            ST_ID="/subscriptions/${SUB}/resourceGroups/${DEV_RG}/providers/Microsoft.Storage/storageAccounts/stdeepseismic2devmx5otn"
+
+            az role assignment create --assignee-object-id "$PRINCIPAL" \
+              --assignee-principal-type ServicePrincipal --role AcrPull --scope "$ACR_ID" || true
+            az role assignment create --assignee-object-id "$PRINCIPAL" \
+              --assignee-principal-type ServicePrincipal \
+              --role 'Storage Blob Data Contributor' --scope "$ST_ID" || true
+
+            # Remove the stale public IP rule (now replaced by PE path)
+            az storage account network-rule remove \
+              -g "$DEV_RG" --account-name stdeepseismic2devmx5otn \
+              --ip-address 48.216.203.159 || true
+
+      - name: Verify PE connection approved
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az storage account show -n stdeepseismic2devmx5otn -g "$DEV_RG" \
+              --query "privateEndpointConnections[].{name:name,state:privateLinkServiceConnectionState.status}" \
+              -o table
+
+      - name: Show deployment outputs
+        uses: azure/cli@v2
+        with:
+          azcliversion: latest
+          inlineScript: |
+            az deployment group show -g "$TRAIN_RG" \
+              --name "deepseismic2-train-eastus-${{ github.run_number }}" \
+              --query properties.outputs -o json
