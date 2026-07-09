@@ -49,6 +49,13 @@ jobs:
               echo "Waiting for job deletion ($i/30)..."; sleep 10
             done
             az containerapp env delete -g "$TRAIN_RG" -n cae-deepseismic2-train-dev --yes || true
+            # Wait for ME to be fully deleted before validate/deploy
+            for i in $(seq 1 60); do
+              if ! az containerapp env show -g "$TRAIN_RG" -n cae-deepseismic2-train-dev &>/dev/null; then
+                echo "ME deleted."; break
+              fi
+              echo "Waiting for ME deletion ($i/60)..."; sleep 15
+            done
 
       - name: Validate template
         uses: azure/cli@v2
