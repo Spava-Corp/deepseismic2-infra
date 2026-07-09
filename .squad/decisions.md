@@ -1,348 +1,343 @@
 # Squad Decisions
 
 ## Active Decisions
-
-### 2026-06-12: Issue #1 Triage — Deploy updated container images
-**By:** Mal (Lead)
-
-**Decision:** Implement Bicep changes to bring manually created UI Container App under IaC, upgrade to digest-pinned ACR images, and persist UI-to-API wiring in code via ACR registry configuration, system-assigned identity grants (`AcrPull`), and derived `API_BASE_URL`.
-
-**Key Work Items:**
-- Add frontend container app resource to `bicep/modules/compute.bicep` for `ca-deepseismic2-ui-dev`
-- Add `frontendImage` parameter plumbing from main through compute module
-- Replace backend placeholder with provided API digest
-- Configure Container Apps registry with ACR pull auth and system-assigned identities
-- Derive `API_BASE_URL` from backend Container App ingress FQDN
-- Preserve existing backend env vars (STORAGE_ACCOUNT_NAME, AI_SEARCH_ENDPOINT, AZURE_OPENAI_ENDPOINT, App Insights)
-- Add frontend/backend URL outputs from main deployment
-
-**Dependencies:**
-- Kaylee must define UI app + ACR auth before Wash validates
-- Image digests depend on ACR pull path being in place
-- `API_BASE_URL` must finalize before smoke testing UI behavior
-
-**Risk Assessment:**
-- Highest: ACR auth missing from IaC; both apps fail on image pull without registry config + `AcrPull`
-- High: New UI resource may collide with manually created `ca-deepseismic2-ui-dev` if properties don't match
-- Medium: Hardcoding `API_BASE_URL` creates drift; deriving it in-module is safer
-- Medium: Broad compute.bicep edits could unintentionally touch jobs
-
-**Priority/Sequencing:**
-1. Add ACR pull + parameter plumbing for digest-pinned images
-2. Add UI Container App resource + wire `API_BASE_URL`
-3. Update dev.bicepparam with API/UI digests
-4. Validate/what-if + smoke tests
-
-**ACR UI Plumbing Implementation Note (Kaylee):**
-Keep runtime image authentication in compute.bicep by configuring Container Apps registries using system-assigned identities with `AcrPull` grants. Derive Gradio `API_BASE_URL` from backend Container App ingress FQDN. Export both URLs from deployment entrypoint for post-deploy validation.
-
-### 2026-06-12: Issue #1 Review & Approval
-**By:** Wash (Reviewer)
-
-**Decision:** APPROVE
-
-**Rationale:**
-- `bicep/modules/compute.bicep` correctly adds system-assigned managed identity ACR auth, AcrPull role assignments, and the new Gradio frontend app on port 7860.
-- `API_BASE_URL` is derived from the backend ingress FQDN and creates an implicit deployment dependency; the explicit `dependsOn` is redundant but not harmful.
-- `bicep/main.bicep` threads the new parameters and output correctly.
-- `bicep/parameters/dev.bicepparam` matches the requested SHA-pinned API and UI images exactly, with no unrelated parameter churn.
-
-**Follow-up:** Optional cleanup for Kaylee: remove the unnecessary explicit `dependsOn` on the frontend app to satisfy the Bicep linter warning.
+# Mal — T4 GPU Training Review (advisory)
+**Date:** 2026-07-09T14:56:58-05:00  
+**Reviewer:** Mal (Lead)  
+**Context:** T4 quota landed; Kaylee deploying Phase 2 of `bicep/train-eastus/` (gpu.bicepparam). Advisory review — Kaylee's in-flight work is not blocked.  
+**Cross-refs:** infra #19, app x3nc0n/deepseismic2#24, follow-up infra #24
 
 ---
 
-### 2026-06-12: ACR Build Base Image Cache Workaround (Issue #6)
-**By:** Kaylee
+## 1. Leakage-Gate Correctness — ⚠️ FLAG: LOADED GUN
 
-**Context:** Issue #6 required fresh `az acr build` runs for the app and UI images, but rebuilds hit Docker Hub anonymous pull rate limits on `python:3.11-slim` and Windows Azure CLI log streaming threw encoding errors.
+**Verdict: The sequencing gate exists but relies entirely on manual discipline — the IaC does not enforce it.**
 
-**Decision:** Import `mcr.microsoft.com/mirror/docker/library/python:3.11-slim` into `acrdeepseismic2devmx5otn` as `cache/python:3.11-slim` and retarget only the temp cloned app Dockerfiles to that cached base before running the requested ACR builds.
+### What the code does
 
-**Rationale:** This preserved the requested ACR rebuild flow, avoided changing infra source files, and unblocked image publication despite upstream registry throttling.
+`bicep/train-eastus/main.bicep` declares `trainingArgs` with defaults that point directly at **Volve data**:
 
-**Follow-up:** If rebuilds become routine, move the app build definition to a first-party mirrored base image or an internal cached base by default.
-
----
-
-### 2026-06-24: Issue #8 Triage — Hosted Demo Artifacts (ADLS vs. Volume Mounts)
-**By:** Mal (Lead)  
-**Status:** Approved
-
-**Decision:** Option B (ADLS-backed artifacts) rather than Option A (volume mounts).
-
-**Rationale:**
-1. **No volume mounts exist in the current IaC** — Adding Azure Files would require new infra (file share, SMB secrets, environment-level storage definitions) with no precedent.
-2. **ADLS infrastructure already provisioned** — `staged`, `results`, `features` containers exist. All container apps have `STORAGE_ACCOUNT_NAME`.
-3. **Existing job pattern supports ADLS** — `inferenceJob` uses `STORAGE_ACCOUNT_NAME` for blob I/O.
-4. **Lower operational complexity** — Blob storage is the standard pattern; volume mounts would create maintenance burden.
-
-**Assignment:**
-- Owner: Kaylee (squad:kaylee label)
-- Priority: P1 (demo blocker, not production outage)
-
-**Key Work Items:**
-1. Add `bakeJob` resource to compute.bicep (manual trigger, follows inferenceJob pattern)
-2. Verify/add role assignment — frontend system-assigned identity needs `Storage Blob Data Reader`
-3. Optional: Add `bakeJobImage` parameter plumbing
-
-**Cross-repo Dependencies:**
-App team (x3nc0n/deepseismic2) needs to update viewer to read Zarr from ADLS using adlfs/azure-storage-blob + DefaultAzureCredential. This is Phase 2 work.
-
----
-
-### 2026-06-24: Issue #8 Contract Reconciliation (App PR #4)
-**By:** Mal (Lead)  
-**Status:** Reconciled
-
-**Context:** App team (x3nc0n/deepseismic2) implemented Option B in PR #4 with concrete env-var contract for Streamlit viewer.
-
-**Findings:**
-- All required containers exist (`raw`, `staged`, `results`) — no new infra needed
-- App's baked prefix layout (`volve/synthetic.zarr`, `volve/fault_prob.zarr`) matches provisioned layout
-- `STORAGE_ACCOUNT_NAME` already wired in compute.bicep (lines 200–203)
-- **Missing:** `DEEPSEISMIC_DATA_BACKEND=azure` to enable ADLS mode
-
-**Updated Kaylee Work Items:**
-1. Add `DEEPSEISMIC_DATA_BACKEND=azure` to frontend Container App env vars (compute.bicep)
-2. Add RBAC role assignments (new rbac.bicep or inline):
-   - Frontend: `Storage Blob Data Reader` on storage account
-   - Jobs (inferenceJob, preprocessJob): `Storage Blob Data Contributor` on storage account
-3. When bakeJob is added, configure to write to `results/volve/` prefix
-
-**Outcome:** Only env var + RBAC needed; no container/prefix override vars required.
-
-### 2026-06-24: Deploy SP — Role Based Access Control Administrator Grant
-**By:** Kaylee (Infra Dev)  
-**Status:** Implemented
-
-**Context:** PR #9 merged `bicep/modules/rbac.bicep` (issue #8 ADLS RBAC work) which creates 4 `Microsoft.Authorization/roleAssignments` resources scoped to storage account `stdeepseismic2devmx5otn` inside `rg-deepseismic2-dev`. The deploy SP held only Contributor at subscription scope — Contributor cannot write role assignments. Deployment run 28128584023 failed with `AuthorizationFailed` on all 4 assignments.
-
-**Decision:** Grant deploy SP (`c0f8781f-9917-4f68-bcd4-bab304acdf17`) the **"Role Based Access Control Administrator"** role scoped to `rg-deepseismic2-dev` (resource group scope, not subscription).
-
-```bash
-az role assignment create \
-  --assignee-object-id c0f8781f-9917-4f68-bcd4-bab304acdf17 \
-  --assignee-principal-type ServicePrincipal \
-  --role "Role Based Access Control Administrator" \
-  --scope /subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-dev
+```
+--az-seismic-prefix   surveys/volve-st10010/amplitude.zarr
+--az-label-prefix     surveys/volve-st10010/fault_label.zarr
 ```
 
-**Why RG scope, not subscription:** All `rbac.bicep` role assignments target the storage account inside `rg-deepseismic2-dev`. No Bicep module assigns roles at subscription scope, so there is no justification for a broader grant.
+`gpu.bicepparam` (Phase 2 param file) only flips two booleans:
+```
+param enableGpuProfile = true
+param enableTrainingJob = true
+```
 
-**Why RBAC Administrator over Owner/UAA:** Grants only `Microsoft.Authorization/roleAssignments/*`. Owner and User Access Administrator both allow self-elevation, which is unnecessarily powerful for a CI/CD identity.
+It does **not** override `trainingArgs`. Therefore, the moment Phase 2 deploys successfully, `job-deepseismic2-train-dev` exists and is ready to run — against Volve fault labels — with a single `az containerapp job start` command.
 
-**Outcome:** Deployment run 28132648935 (workflow_dispatch, 2026-06-24) succeeded in 3m47s.
+### The risk
 
----
+App issue x3nc0n/deepseismic2#24 decided the cross-survey methodology: **train on F3, blind-infer on Volve**. Volve fault sticks are a scoring key only and must **never** enter training. If anyone fires `az containerapp job start` before `trainingArgs` is repointed to F3 zarr paths, the model trains on Volve labels — **leakage by accident**.
 
-### 2026-06-24: Migrate CI/CD to UAMI + OIDC Federated Credentials
-**By:** Mal (Lead)  
-**Status:** Planned  
-**Issue:** #10
+The job is `Manual` trigger, so there is no automatic leakage. But the current docs (`docs/gpu-training-eastus.md`) do not call this out prominently enough — Step 4 simply says "Run training," with no guard that the args must first be repointed.
 
-**What:** Replace the long-lived Service Principal client secret (`secrets.AZURE_CREDENTIALS`) with a User-Assigned Managed Identity (`id-github-deploy-deepseismic2`) authenticated via GitHub OIDC federated credentials. Applies to all three workflows: deploy-infra, destroy-infra, validate-bicep.
+### Required sequencing (enforce before firing the job)
 
-**Why:** 
-- Eliminates stored secret that can leak, expire, or be stolen
-- OIDC tokens are short-lived and scoped per-workflow-run
-- Enables tighter RBAC (RG-scoped Contributor vs. current sub-scoped)
-- Industry best practice for GitHub → Azure CI/CD
+1. **F3 zarr must exist** at `staged/surveys/f3/amplitude.zarr` + `staged/surveys/f3/fault_label.zarr` (app team ingests via infra #19 once format/location is confirmed).
+2. **`gpu.bicepparam` must be updated** to override `trainingArgs` pointing at F3:
+   ```
+   param trainingArgs = [
+     '--device', 'cuda',
+     '--features', '32',
+     '--epochs', '20',
+     '--data-mode', 'zarr',
+     '--storage-backend', 'azure',
+     '--az-seismic-container', 'staged',
+     '--az-seismic-prefix', 'surveys/f3/amplitude.zarr',
+     '--az-label-container', 'staged',
+     '--az-label-prefix', 'surveys/f3/fault_label.zarr',
+     '--checkpoint-dir', '/checkpoints'
+   ]
+   ```
+3. **Redeploy** with the updated `gpu.bicepparam` (validate → deploy).
+4. **Only then** fire `az containerapp job start`.
 
-**Scope:**
-- UAMI + 2 FICs in `rg-deepseismic2-dev`
-- RBAC: Contributor + RBAC Admin (RG scope)
-- Workflow changes: `id-token: write` permission, OIDC login params
-- GitHub variables replace secret
+### Recommended mitigation for Kaylee (do not block current Phase 2 deploy, but add the guard now)
 
-**Rollback:** SP remains active post-cutover until explicitly deleted. Rollback = revert workflow commit + re-add `AZURE_CREDENTIALS`. No infrastructure destruction required.
+Add a **prominent WARNING block** to `docs/gpu-training-eastus.md` Step 4 and to the `gpu.bicepparam` header:
 
----
+> ⚠️ LEAKAGE GATE: Do NOT fire `az containerapp job start` until `trainingArgs` in `gpu.bicepparam` have been repointed to F3 zarr paths AND the updated param file redeployed. The current defaults point at Volve labels — training against Volve violates the cross-survey leakage-free methodology in x3nc0n/deepseismic2#24.
 
-### 2026-06-24: Volve 3D Seismic SEG-Y Acquisition Strategy
-**By:** Mal (Lead)  
-**Date:** 2026-06-24T18:41:00-05:00  
-**Issue:** #11  
-**Status:** Planned — pending Track 1 verification
-
-**Context:** We need the Equinor Volve 3D post-stack PSDM SEG-Y amplitude volume (~3–4 GB, `ST0202R08` / `ST10010 PSDM full-stack`) in `raw/` of ADLS storage account `stdeepseismic2devmx5otn` so the app's SEG-Y→Zarr ingest can produce a real Volve survey. F3 is the interim seed; Volve is the target.
-
-The user registered for the Volve dataset via **Databricks Marketplace** (Equinor ASA provider). This registration is the starting point — but whether it covers the seismic file is unverified.
-
-**Key Finding: Databricks Marketplace Delivers Delta Sharing, Not Blob SAS**
-
-Databricks Marketplace uses **Delta Sharing (OpenSharing)**:
-- Issues a bearer-token `.share` credential file
-- Delivers data as **Delta/Parquet tables** over a REST API returning pre-signed per-file URLs
-- **`azcopy` cannot consume this directly** — it is not a blob SAS URL
-- Delta Sharing is a tabular protocol: the Volve share likely contains well logs, production data, and reservoir tables — **the 3D seismic SEG-Y cube may not be included at all**
-
-This is a blocking uncertainty that must be resolved first (Track 1).
-
-**Decision: Two-Track Strategy, Gated on Share Verification**
-
-**Track 2 (preferred, if viable):** If the Databricks Marketplace share exposes the seismic binary, use a Databricks workspace to read the share and write directly to our ADLS Gen2 (`abfss://raw@stdeepseismic2devmx5otn.dfs.core.windows.net/`) — server-side, no laptop round-trip.
-
-**Track 3 (fallback):** If the share lacks seismic, download from Equinor portal (data.equinor.com, free registration) and upload via temporary scoped IP rule on storage — reusing the F3 seeding pattern.
-
-**Do NOT pull the full 5 TB Volve dataset.** Only the single post-stack SEG-Y volume (~3–4 GB).
-
-**Networking Gate (Mal responsibility):** Storage `stdeepseismic2devmx5otn` has `publicNetworkAccess: Disabled` (private endpoints only). Any transfer mechanism — Databricks workspace or manual upload — must route through the VNet or use a temporary scoped IP allowlist. Mal must approve any network rule change before it is applied.
-
-**Ownership:**
-- Track 1: Verify share contents — Kaylee
-- Track 2/3: Execute transfer — Kaylee
-- Track 4: Gate network rules — Mal
-- Validate render — Wash
-- Update COST.md — Kaylee
-
-**Rationale for Not Pre-committing to Track 2:** Delta Sharing's tabular-only nature makes it likely that the Volve seismic is NOT in the Marketplace share. Committing to a Databricks-side copy path before verifying this would waste engineering time. Track 1 must complete first.
+This is a documentation fix only — small enough for Kaylee to add now, and it is in-scope for the current in-flight Phase 2 work.
 
 ---
 
-### 2026-06-24: Volve Seismic Full-Mirror Plan
-**By:** Mal (Lead)  
-**Status:** APPROVED  
-**Issue:** #11
+## 2. IaC-Path Gap — Recommendation: ADD a workflow_dispatch pipeline
 
-**Decision:** Execute a one-time full mirror of the Equinor Volve seismic corpus (~5 TB) from Databricks Marketplace Unity Catalog volume into Azure Blob storage (`raw/` container). Databricks workspace provisioned in East US 2 (co-located) to eliminate egress costs.
+**Verdict: Manual runbook is acceptable for the immediate PoC run, but the squad should encode this as a pipeline after the first training experiment. Follow-up issue opened: infra #24.**
 
-**Key Architecture Choices:**
-1. **HNS remains disabled** — plain blob with `wasbs://` protocol. HNS is irreversible and premature for current workloads.
-2. **Full mirror, not selective** — copy all seismic once so the team never touches the share again. Selective ingest controls what renders.
-3. **Temporary public-access window** — scoped IP rules + 24h SAS for the copy; revert immediately after. VNet injection recommended only if recurring.
-4. **Prefer unzipped `volve` volume** — parallel copy without zip-cracking complexity.
-5. **Lifecycle tiering** — bulk seismic → Cool (30d) → Archive (180d); active demo stacks stay Hot.
+### Gap summary
 
-**Cost Summary:**
-- One-time: ~$10–50 (Databricks compute, same-region)
-- Ongoing: ~$59/mo (5 TB Cool-tiered) = ~2.5% of $2500/mo budget
+`deploy-infra.yml` deploys only `bicep/main.bicep` (EastUS2). The `train-eastus` satellite stack has:
+- No pipeline (Phase 2 is `az deployment group create` from the runbook)
+- Imperative post-deploy steps: AcrPull + Storage Blob Data Contributor grants, storage IP-allow rule — none are in any IaC or workflow
 
-**Owners:**
-- **Kaylee:** Provision ADB, copy job, lifecycle, ingest
-- **Mal:** Gate network/security (Steps 3, 8), HNS decision
-- **Wash:** Verify UI renders Volve
-- **User (jospaid):** Install Marketplace listing
+### Why "acceptable for now" holds (don't block Kaylee's current run)
 
-**Artifacts:**
-- Plan: `docs/volve-mirror-plan.md`
-- Issue #11 comment: https://github.com/Spava-Corp/deepseismic2-infra/issues/11#issuecomment-4794641595
-- App-repo docs issue: x3nc0n/deepseismic2#5
+- This is a **single-run PoC** with a clear decommission path (`az group delete`)
+- The imperative steps are well-documented in `docs/gpu-training-eastus.md`
+- The UAMI currently scoped to `rg-deepseismic2-dev`; adding a second RG scope requires OIDC subject and RBAC changes that are non-trivial
+- T4 quota just landed — running training promptly is higher value than pipeline purity right now
 
-**Gating:** Mal must approve before:
-- Any storage network rule change (Step 3)
-- Any HNS enablement proposal
-- Cleanup/revert confirmation (Step 8)
+### Why a pipeline should be built next
 
----
+- The post-deploy RBAC grants are easy to forget and the order matters (job must exist to read its principal ID)
+- Storage network rule must be reverted after training — easy to miss without automation
+- If experiments multiply (retrain after F3 ingest refinement, different epochs/features), the runbook becomes error-prone
+- IaC purity is an established squad value (UAMI/OIDC migration, #10)
 
-### 2026-06-24: F3 Netherlands Seismic Data Seed
-**By:** Kaylee (Infra Dev)  
-**Status:** Implemented — data live in prod-dev storage
+### Follow-up: infra #24 opened
 
-**Context:** To replace the synthetic placeholder in the Gradio UI with real seismic data, we needed to seed a real SEG-Y file into the deployed private storage and run the SEG-Y→Zarr ingest pipeline.
+Issue filed: **"IaC: add workflow_dispatch pipeline for train-eastus GPU phase"**  
+→ https://github.com/Spava-Corp/deepseismic2-infra/issues/24  
+Labels: `type:chore`, `squad:kaylee`, `release:backlog`, `enhancement`  
+Assigned to Kaylee; Mal gates the UAMI scope decision (reuse vs new UAMI).
 
-**Dataset Chosen:**
-- **Name:** F3 Netherlands Post-Stack Sub-volume (Equinor segyio-notebooks)
-- **Source URL:** `https://raw.githubusercontent.com/equinor/segyio-notebooks/master/data/basic/F3_Dip_steered_median_subvolume_IL230-430_XL475-675_T1600-1800.sgy`
-- **License:** Open / anonymous (Equinor public GitHub, no registration required)
-- **Size:** 17.9 MB SEG-Y
-- **Geometry:** IL 230–430, XL 475–675, T 1600–1804ms, 4ms sample rate, 51 samples/trace
-- **Reason for selection:** Smallest anonymous F3 sub-volume available on public GitHub with no registration requirement; sufficient real seismic reflectors for a demo
-
-**Seeding Approach: Strategy B (Temporary Controlled Public Storage Access) + Container App Job for Ingest**
-
-**Why Strategy B over Strategy A:** Strategy A (exec into container, download from internet, upload to storage) was blocked because `cae-deepseismic2-dev` is VNet-internal with **no outbound internet egress** — the `snet-container-apps` subnet has no NAT gateway and no UDR, so containers cannot reach GitHub or any external URL.
-
-**Network Handling:**
-1. **Storage temporarily made accessible for upload:**  
-   - `publicNetworkAccess: Enabled` + `defaultAction: Allow` (not just IP rule — see gotcha)
-   - F3 SEG-Y uploaded from laptop via `az storage blob upload --auth-mode login` → `raw/f3-netherlands-subvolume.sgy`
-   - **Storage immediately reverted:** `publicNetworkAccess: Disabled`, `defaultAction: Deny`, no IP rules
-   - Final state verified with `az storage account show`
-
-2. **Ingest triggered from inside VNet:**  
-   Created one-time Container App Job `job-deepseismic2-seed-dev` using the API image. The job runs in the same VNet as the storage private endpoint, authenticates via system-assigned managed identity (`Storage Blob Data Contributor`), downloads the SEG-Y from `raw/`, runs `SEGYLoader.to_zarr()`, and uploads results to `staged/` and `catalog/` via private endpoint — no public storage access needed for ingest.
-
-**IP Firewall Gotcha:** Adding `68.15.251.199` to the IP allow list with `defaultAction: Deny` did NOT work despite confirmed outbound IP from `api.ipify.org`. Azure Storage returned `AuthorizationFailure` for all requests. Root cause: likely CGNAT or IP translation between the laptop and Azure's storage endpoint. Workaround: use `defaultAction: Allow` briefly (with `publicNetworkAccess: Enabled`) rather than IP-based rules. **Must be reverted immediately.**
-
-**Deployed Image Bug Found:** The deployed API image (`sha256:9b601836...`) has an older `upload_zarr_store` that calls `zarr.copy_store()` which raises `NotImplementedError` in zarr v3. The seed job script bypasses this by directly walking the local Zarr directory and uploading each chunk file via the Azure Blob SDK. This is a regression in the image — the current local `blob_client.py` correctly uses file-walking. The image should be rebuilt from the current app repo.
-
-**Ingest Result:**
-| Field | Value |
-|-------|-------|
-| survey_id | f3-netherlands |
-| source_file | F3_Dip_steered_median_subvolume_IL230-430_XL475-675_T1600-1800.sgy |
-| n_inlines_loaded | 50 (sample_mode=True, sample_n_inlines=50) |
-| geometry | IL 230–430, XL 475–675, 51 samples @ 4ms (T=1600–1804ms) |
-| amplitude stats | p99=6694.5, p01=-12361.0, mean=-114.0, std=3166.4 |
-| catalog blob | `catalog/surveys/f3-netherlands/metadata.json` |
-| staged zarr | `staged/surveys/f3-netherlands/amplitude.zarr/` (12 blobs, ~1.28 MB) |
-
-**Verification:**
-- `GET /api/surveys` will return `f3-netherlands` survey from `catalog/surveys/f3-netherlands/metadata.json`
-- `GET /api/surveys/f3-netherlands/inline/{n}` will return real amplitude arrays from staged Zarr
-- `gradio_app.py:186`: `is_real = "— real data"` when `api_data` is truthy — confirmed the UI will show real data label
-- API container has `STORAGE_ACCOUNT_NAME=stdeepseismic2devmx5otn` set and uses managed identity → real data mode (not mock)
-
-**Cleanup:**
-- Container App Job `job-deepseismic2-seed-dev` left in place for potential re-seeding; no recurring cost (manual trigger only)
-- Seed job debug log blob (`catalog/debug/seed-job-log.txt`) left in place for traceability
-- All local temp files removed
-- Storage network: `publicNetworkAccess: Disabled`, `ipRules: []`, `defaultAction: Deny` ✓ VERIFIED
-
-**Follow-up Recommendations:**
-1. Rebuild the API image from current app repo to fix `upload_zarr_store` regression
-2. Add a NAT gateway or UDR to `snet-container-apps` if future scenarios require outbound internet from Container Apps
-3. Delete `job-deepseismic2-seed-dev` once no longer needed (it counts toward job quota)
+**Not blocking Phase 2 today. Implement after first training run completes.**
 
 ---
 
-### 2026-06-24: Databricks Workspace Provisioned
-**By:** Kaylee (Infrastructure Developer)  
-**Status:** ✅ Deployed & Verified
+## 3. Cost / Idle Posture — CLEAR
 
-**What Was Provisioned:**
-| Field | Value |
+**Verdict: Serverless GPU idles at $0. No dedicated nodes to deactivate. Two items to watch.**
+
+- `Consumption-GPU-NC8as-T4` is a **serverless** workload profile: bills only for actual replica execution time (vCPU-seconds + GPU-seconds). Between training runs the profile costs **$0**.
+- No dedicated NC-series node pool was provisioned; no scale-down action needed.
+- Log Analytics workspace (`log-deepseismic2-train-dev`) bills per GB ingested — negligible for a PoC with infrequent runs.
+
+### Watch items
+
+| Item | Detail |
+|------|--------|
+| `replicaTimeout: 14400` (4h) | If training completes but the container hangs (e.g., checkpoint flush blocks), the replica runs for the full 4h billing T4 GPU time. Monitor job status; ensure the training script exits cleanly (exit code 0). |
+| `replicaRetryLimit: 0` | No automatic retries — correct for cost control, but a failed run requires a manual `az containerapp job start` re-trigger. Operators must check logs after each run. |
+
+No action required before Phase 2 deploy.
+
+---
+
+## 4. Cross-Repo Etiquette — CLEAR
+
+**Verdict: Kaylee's coordination plan (comments on infra #19 + app #24) respects the boundary.**
+
+- Commenting on cross-repo issues is coordination, not modification.
+- The charter prohibits modifying app code or opening PRs on `x3nc0n/deepseismic2` — Kaylee's plan does neither.
+- Infra #19 currently has 0 comments; Kaylee should post the F3 data-location confirmation there once available, and reciprocally note progress on app #24.
+- No cross-repo PRs, no app-side code changes from the infra squad. ✓
+
+---
+
+## Summary of Actions Required
+
+| # | Action | Owner | Urgency |
+|---|--------|-------|---------|
+| 1 | Add ⚠️ LEAKAGE GATE warning to `gpu.bicepparam` header and `docs/gpu-training-eastus.md` Step 4 | Kaylee | Before job is fired |
+| 2 | Update `trainingArgs` in `gpu.bicepparam` to F3 paths once F3 zarr is staged | Kaylee | Before job is fired |
+| 3 | Redeploy with updated `gpu.bicepparam` before firing `az containerapp job start` | Kaylee | Before job is fired |
+| 4 | Implement `workflow_dispatch` pipeline for train-eastus (infra #24) | Kaylee | After first run |
+| 5 | Decide: reuse existing UAMI or create `id-github-deploy-train-eastus` | Mal | When #24 is picked up |
+| 6 | Monitor job completion + revert storage IP rule post-training | Kaylee | During/after run |
+
+
+---
+
+# Decision Drop: T4 GPU Phase 2 — Enabled, Training Run Gated on F3 Staging
+
+**Date:** 2026-07-09  
+**Author:** Kaylee (Infra Dev)  
+**Status:** COMPLETE (infra side) / BLOCKED on F3 data (training run)
+
+## What was decided / what happened
+
+Phase 2 of the EastUS GPU training satellite stack is now enabled. The `Consumption-GPU-NC8as-T4` serverless GPU workload profile is attached to `cae-deepseismic2-train-dev` and the Manual training job `job-deepseismic2-train-dev` is provisioned (system identity `7479d6f4-fa42-422e-84c2-86abca5b1ad6`). Identity grants and storage IP rule are in place.
+
+## Why the training run is NOT started
+
+App issue x3nc0n/deepseismic2#24 established the cross-survey F3→Volve methodology:
+- **Train on F3** (blind to Volve labels)  
+- **Blind-infer on Volve** (scoring only)  
+- Volve fault sticks are a SCORING KEY — never a training input
+
+The current job `trainingArgs` point at `staged/surveys/volve-st10010/amplitude.zarr` + `fault_label.zarr` (scaffold placeholder). F3 is not yet ingested to staged Zarr. Starting a Volve-trained run would reproduce exactly the leaky setup the app team rejected.
+
+## What unblocks the training run
+
+1. **App team confirms F3 SEG-Y cube + fault-interpretation location/format** so infra can run in-VNet ingest → `staged/surveys/f3/amplitude.zarr` + `fault_label.zarr`.
+2. Infra re-points job `trainingArgs` to F3 paths (IaC update, redeploy).
+3. Infra sets `publicNetworkAccess=Enabled` on `stdeepseismic2devmx5otn` (keeping `defaultAction=Deny`) for the duration of the training run, then reverts.
+4. `az containerapp job start` is run — infra task, after app team confirms F3 data + augmentation loader readiness.
+
+## Resources
+
+| Resource | Value |
 |---|---|
-| Resource | Azure Databricks Workspace |
-| Name | `dbw-deepseismic2-dev` |
-| Resource Group | `rg-deepseismic2-dev` |
-| Region | East US 2 (co-located with storage `stdeepseismic2devmx5otn`) |
-| SKU / Tier | **premium** (required for Unity Catalog + Delta Sharing) |
-| Managed RG | `rg-dbw-deepseismic2-dev-managed` (auto-created by Databricks) |
-| Tags | project=deepseismic2 environment=dev owner=jospaid managedBy=bicep purpose=volve-data-copy |
-| Deployment Name | `kaylee-adb-provision` |
-| Bicep Module | `bicep/modules/databricks.bicep` (new standalone file) |
-| Commit | `2c03b31` on `main` |
+| ME resourceId | `/subscriptions/6a170127-f4d5-4706-af95-e957af9cbcff/resourceGroups/rg-deepseismic2-train-eastus/providers/Microsoft.App/managedEnvironments/cae-deepseismic2-train-dev` |
+| Training job | `job-deepseismic2-train-dev` |
+| Job system identity | `7479d6f4-fa42-422e-84c2-86abca5b1ad6` |
+| Training ME static IP | `48.216.203.159` |
+| Checkpoint output (expected) | `features/checkpoints/unet3d_best.pt` on `stdeepseismic2devmx5otn` |
+| Infra issue | Spava-Corp/deepseismic2-infra#19 |
+| App methodology issue | x3nc0n/deepseismic2#24 |
 
-**Validation & Deploy Result:**
-- `az bicep build` — passed, no errors or warnings
-- `az deployment group create` — **provisioningState: Succeeded**
-- `az resource show` verify — confirmed:
-  - `provisioningState: Succeeded`
-  - `sku: premium`
-  - `location: eastus2`
-  - **`workspaceUrl: adb-7405612712535086.6.azuredatabricks.net`**
-
-No standing compute cost. Billing starts only when clusters run.
-
-**User Next Steps (jospaid must do these manually):**
-1. **Open the workspace** — navigate to [https://adb-7405612712535086.6.azuredatabricks.net](https://adb-7405612712535086.6.azuredatabricks.net) and sign in.
-2. **Install the Equinor Volve Marketplace listing** — in the workspace, go to **Marketplace** (left nav → Data → Marketplace), search for the Equinor Volve Data Village listing, and click **Get**. Accept the share into your Unity Catalog (catalog: `equinor_asa_volve_data_village`, schema/volume: `public.volve`).
-3. **Confirm the volume mounts** — in the Unity Catalog Explorer, verify the `volve` volume appears and you can browse files (`.segy`, `.las`, etc.).
-
-**Team Next Steps:**
-| Step | Owner | Notes |
-|---|---|---|
-| Network gate — add temporary scoped public rule on `stdeepseismic2devmx5otn` to allow outbound writes from Databricks IP ranges | **Mal** | Needed before copy job can write to private-endpoint storage |
-| Create copy cluster + notebook/job to mirror Volve volume → blob `raw/` container | **Kaylee** | Next task after Mal's network gate; VNet injection is a future v2 option if needed |
-
-**Architecture Notes:**
-- Standard (non-VNet-injected) workspace used for v1 — acceptable since the bulk copy will reach private-endpoint storage via temporary scoped public rule (Mal's gate).
-- **VNet injection noted as a future option** if network isolation is required post-v1.
-- No clusters created. No copy job created. This task ends at workspace provisioning.
 
 ---
+
+# Kaylee Volve execution notes — Issue #11
+
+Track 2 execution attempted on 2026-06-25.
+
+## Completed
+
+- Databricks secret scope `deepseismic2` exists; key `storage-account-key` was put from storage account `stdeepseismic2devmx5otn`.
+- Notebook imported to workspace path `/Shared/deepseismic2/volve_copy`.
+- Workspace job created:
+  - Original workspace job: `652251620405999` (`Standard_D4ds_v5`) — failed before notebook execution due eastus2 SKU stockout.
+  - Retry workspace jobs tried on `Standard_D8ds_v4`, `Standard_DS3_v2`, `Standard_E4as_v4`, and `Standard_F4`/`F4s_v2` single-node shapes; jobs either remained pending and were canceled or failed with SKU stockout.
+  - Serverless workspace job used for fast dry-runs: `231213358103021`.
+- Code changes committed and pushed on `main` through `00d6c1b`:
+  - recursive/whole-subtree copy path
+  - faster Seismic-only dry-run walking
+  - Databricks notebook result summaries
+  - serverless/REST upload fallback experiments
+
+## Dry-run actual
+
+Serverless dry run succeeded with `subset_glob=Seismic/**/*`:
+
+- Sizing: `/Volumes/equinor_asa_volve_data_village/public/volve/Seismic`
+  - `837` files
+  - `1,812,348,287,697` bytes
+  - `1,687.88 GiB / 1.65 TiB`
+- Matched copy set:
+  - `836` files
+  - `1,812,348,286,686` bytes
+  - `1,687.88 GiB / 1.65 TiB`
+- ST10010 ingest candidate from dry-run listing:
+  - `volve/Seismic/ST10010/Stacks/ST10010ZC11_PZ_PSDM_KIRCH_FULL_T.MIG_FIN.POST_STACK.3D.JS-017536.segy`
+
+## Copy / ingest result
+
+The full real copy did **not** complete in this session.
+
+Observed blockers:
+
+- Jobs-compute `Standard_D4ds_v5` failed with `CLOUD_PROVIDER_RESOURCE_STOCKOUT` / `SkuNotAvailable` in `eastus2`.
+- Multiple alternate jobs-compute node types also could not become ready reliably.
+- Serverless dry-runs worked, but any non-dry copy attempt was canceled by Databricks with `Run cancelled by user` before useful notebook output, including a one-file smoke copy.
+- A serverless egress probe returned `20.96.137.131`, but opening that exact IP did not make the one-file copy succeed.
+
+Because the copy did not land, blob verification for the full prefix and `volve-st10010` ingest were not run.
+
+## Network gate safety
+
+Temporary rules were opened during tests for:
+
+- Databricks managed NAT: `172.175.152.70`
+- Serverless egress probe: `20.96.137.131`
+- Local troubleshooting IP observed from a separate monitor: `98.168.178.145`
+
+Final verified storage gate state after stopping the monitor loop and reverting:
+
+```json
+{
+  "pna": "Disabled",
+  "da": "Deny",
+  "ips": []
+}
+```
+
+## Cost notes
+
+- Copied bytes: full copy did not complete; only dry-run sizing succeeded.
+- Confirmed target size if copied: `1,812,348,286,686` matched bytes.
+- Databricks cost exposure: short failed/pending job runs plus serverless dry-runs/smoke attempts; no multi-hour successful copy.
+- Storage GB/month increment from this session: no confirmed full Volve landing.
+
+
+---
+
+# Kaylee decision inbox — Volve copy prep (#11)
+
+## Summary
+
+Prepared the one-time Databricks Volve SEG-Y copy so execution is one command away after the Marketplace share is installed.
+
+## VNet/network finding
+
+`dbw-deepseismic2-dev` is not VNet-injected into `vnet-deepseismic2-dev`. Azure shows Databricks-managed networking in `rg-dbw-deepseismic2-dev-managed`: `workers-vnet` (`10.139.0.0/16`) plus NAT gateway public IP `172.175.152.70`. Because storage `stdeepseismic2devmx5otn` has `publicNetworkAccess=Disabled` and private endpoints in our VNet, execution day needs a Mal-approved temporary storage public-network allow-list for the Databricks NAT IP, then immediate revert.
+
+## Files created
+
+- `databricks/jobs/volve_copy.py` — Databricks source notebook/script with widgets, sizing pre-step for `volve`, `volve/Seismic`, and `volvezipfiles`, dry-run mode, and `wasbs://` copy to the raw container using a Databricks secret-backed storage account key.
+- `databricks/jobs/volve_copy.job.json` — one-time Jobs Compute definition using the repo on `main`, small autoscaling spot-with-fallback cluster, Photon off, dry-run default.
+- `docs/volve-copy-runbook.md` — execution-day commands for Databricks auth, secret setup, Mal-gated network exposure/revert, job registration/run, verification, lifecycle/cost notes, and internal API ingest.
+
+## Execution-day command sequence
+
+1. User installs the Equinor Volve Data Village Marketplace listing in `https://adb-7405612712535086.6.azuredatabricks.net`.
+2. Configure Databricks CLI AAD auth and verify catalog/volumes.
+3. Create Databricks secret scope `deepseismic2` and put `storage-account-key` for `stdeepseismic2devmx5otn`.
+4. With Mal approval, enable storage public network with default deny and allow only the current Databricks NAT IP.
+5. Register `databricks/jobs/volve_copy.job.json`; run dry-run to capture sizes; run with `dry_run=false` when approved.
+6. Revert storage public network access to `Disabled` and remove the IP rule immediately after copy.
+7. Verify `raw/volve/Seismic/...`, record actual duration/bytes/cost for `COST.md`, then call `/api/surveys/ingest` from inside the internal API container for `volve-st10010`.
+
+## Remaining blocker
+
+The only remaining blocker is user `x3nc0n` installing the Marketplace share. Until Unity Catalog exposes `equinor_asa_volve_data_village.public.volve`, the copy job must not be run beyond dry-run/registration prep.
+
+
+---
+
+# Kaylee deploy v0.3.0 hosted demo (#8)
+
+Date: 2026-06-25
+
+## Outcome
+- App CD run `28175835920` completed successfully: https://github.com/x3nc0n/deepseismic2/actions/runs/28175835920
+- Imported GHCR `latest` images to ACR `acrdeepseismic2devmx5otn` with tag `v0.3.0` and refreshed `latest`.
+- Pinned dev images:
+  - API/backend/jobs: `acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:87be511f149d47ac9d45c6d236691531f55ee65e4676aa592f97e85b3e8dba16`
+  - UI/frontend: `acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-ui@sha256:b5125624a506738d576f33db0c3941ac0d9a5a79032665b2f9ceaba46486fc6c`
+- Added `preprocessJobImage`, `inferenceJobImage`, and `bakeJobImage` pins in `bicep/parameters/dev.bicepparam` because jobs otherwise defaulted to the public hello-world image.
+- First deploy run failed because Container Apps jobs lacked ACR registry configuration/authorization: https://github.com/Spava-Corp/deepseismic2-infra/actions/runs/28176951152
+- Added registry identity wiring for preprocess/inference/bake jobs in `bicep/modules/compute.bicep` and granted live AcrPull to the existing job managed identities.
+- Successful deploy run: https://github.com/Spava-Corp/deepseismic2-infra/actions/runs/28177377339
+
+## Validation
+- `az bicep build --file bicep\main.bicep` passed.
+- `az bicep lint --file bicep\main.bicep` passed.
+- `az bicep lint --file bicep\modules\compute.bicep` passed.
+- Live Container Apps images now show the v0.3.0 API/UI digests above.
+
+## Bake status
+Blocked; not started to avoid a non-terminating/costly job.
+
+Evidence:
+- Deployed `job-deepseismic2-bake-dev` has no command/args override, so it will run the API image default `uvicorn` command rather than `scripts/bake_demo_faults.py`.
+- App release `70d656b` Dockerfile copies only `src` into the API image, not `scripts`, `data`, or `checkpoints`.
+- `scripts/bake_demo_faults.py` in the app repo requires local `data/volve/staged/synthetic.zarr` and `checkpoints/latest.pt`; these are not provided by the deployed job template/image.
+- Storage data-plane verification from the laptop is blocked by the storage account network rules (`publicNetworkAccess=Disabled`).
+
+## Cost note
+- ACR import was cloud-to-cloud; no local pull/storage added beyond replacing tags.
+- Container Apps standing cost unchanged.
+- Bake job compute minutes were not consumed because bake is blocked as described above.
+
+
+---
+
+### 2026-07-09T19:52:25Z: Autopilot — T4 GPU training coordination via issues
+**By:** x3nc0n (via Copilot)
+**What:** T4 quota increase granted. Team is to help the app team use it to train the
+fault-detection model, communicating back-and-forth through GitHub issues while the user
+is on autopilot (away). Ralph active, monitoring infra + app repos.
+**Why:** User directive — captured for team memory and autopilot operating mode.
 
 ## Governance
 

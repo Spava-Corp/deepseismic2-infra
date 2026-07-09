@@ -48,6 +48,31 @@
 - **T4 quota effective in EastUS.** Adding the `Consumption-GPU-NC8as-T4` workload profile to `cae-deepseismic2-train-dev` succeeded cleanly (ME `provisioningState: Succeeded`). Quota was confirmed effective by the profile attach itself — profile creation fails at preflight if quota is absent.
 - **Two-step deploy required.** ARM preflight validates a Container App Job's `workloadProfileName` against the ME's CURRENT state (not the pending update). When deploying GPU profile + training job in a single Bicep deployment, preflight errors with `WorkloadProfileNotFound`. Fix: deploy the ME GPU profile first (`enableTrainingJob=false`), then redeploy with `enableTrainingJob=true`. The `gpu.bicepparam` file should be used as-is for the second pass.
 - **Container App Job ARM timeout (`ContainerAppOperationError: Operation expired`) is transient and non-fatal.** The Container Apps RP backend sometimes exceeds ARM's operation timeout. The job resource IS created with the correct config and system-assigned identity (`7479d6f4-fa42-422e-84c2-86abca5b1ad6`); ARM just reports `provisioningState: Failed`. Verify with `az containerapp job show` — if profile, trigger, and identity are correct, the resource is usable. ARM state will self-correct on next deploy/update.
+
+## Current Status & Gates (2026-07-09T16:08:32-05:00)
+
+**T4 GPU Phase 2 — Infra Complete, Training Run Gated:**
+- ✅ Phase 2 deployed: `Consumption-GPU-NC8as-T4` enabled, job identity (`7479d6f4-fa42-422e-84c2-86abca5b1ad6`) granted `AcrPull` + `Storage Blob Data Contributor`, training ME IP (`48.216.203.159`) added to storage allow-list.
+- ✅ Coordination posted on infra #19 (GPU deployment status) + app #24 (cross-survey methodology).
+- ⏳ **Blocker: Training run gated on F3 data.** App team must confirm F3 SEG-Y + fault-interpretation location/format in `.../staged/surveys/f3/{amplitude,fault_label}.zarr`. Once confirmed, Kaylee updates `gpu.bicepparam` to F3 paths, redeploys, and fires the job.
+- 📋 **TODO (before job fire):** Add ⚠️ LEAKAGE GATE warning to `gpu.bicepparam` header + `docs/gpu-training-eastus.md` Step 4 (Mal recommendation; doc-only, in-scope for current work).
+- 📋 **Planned (infra #24):** Implement `workflow_dispatch` pipeline for train-eastus after first training run. Mal gates UAMI scope decision (reuse vs new).
+
+**Volve Copy — Prep Complete, Execution Blocked:**
+- ✅ Databricks workspace created in East US 2.
+- ✅ Copy notebook + job definition ready (`databricks/jobs/volve_copy.py` + `.job.json`).
+- ✅ Runbook ready (`docs/volve-copy-runbook.md`).
+- ⏳ **Blocker: User must install Marketplace share.** Once `equinor_asa_volve_data_village.public.volve` is accessible in the workspace, Kaylee can re-execute the copy (dry-run succeeded on 2026-06-25, but full copy hit compute stockout). Revert requires Mal approval for temporary network gate + monitoring for revert.
+
+**v0.3.0 Deployment — Live, Bake Blocked:**
+- ✅ API + UI images live on ACR + Container Apps.
+- ✅ Job image wiring fixed (ACR registry + `AcrPull` for preprocess/inference/bake jobs).
+- ⏳ **Blocker: Bake job blocked by app image.** Current deployed API image lacks `scripts/`, `data/`, `checkpoints/` directories required by bake script. Awaiting app-side rebuild from current repo.
+
+**Decision Merge (2026-07-09):**
+- ✅ 6 inbox files merged into `decisions.md`.
+- ✅ Archive created: `2026-06-12-thru-06-24.md` (11 entries from June, ~21.6 KB).
+- ✅ Decisions.md reduced from 21.2 KB → 18.6 KB (under 20K threshold).
 - **Training job principalId: `7479d6f4-fa42-422e-84c2-86abca5b1ad6`.** Granted AcrPull on `acrdeepseismic2devmx5otn` and Storage Blob Data Contributor on `stdeepseismic2devmx5otn`.
 - **Training ME static outbound IP: `48.216.203.159`.** Added as IP allow-rule on `stdeepseismic2devmx5otn`. However: storage has `publicNetworkAccess=Disabled`, which overrides IP rules. For the actual training run, `publicNetworkAccess` will need to be temporarily set to `Enabled` (keeping `defaultAction=Deny`) to allow the cross-region EastUS→EastUS2 access — same pattern used for the Volve copy. Revert immediately after the run.
 - **Leakage gate (hard constraint): NEVER train on Volve directly.** App issue x3nc0n/deepseismic2#24 decided F3→Volve cross-survey methodology. The current job `trainingArgs` point at Volve ST10010 scaffold paths (never to be used for a real run). Job args MUST be repointed to `staged/surveys/f3/amplitude.zarr` + `fault_label.zarr` before any training run is started. Infra must not `az containerapp job start` until F3 is staged and args are updated.
