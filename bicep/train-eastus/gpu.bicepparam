@@ -11,8 +11,63 @@
 //
 // After deploy, grant the training job's system identity AcrPull (on the ACR)
 // and Storage Blob Data Contributor (on the EastUS2 storage account), and
-// resolve storage network access (user-delegation SAS or a temporary rule) —
-// see docs/gpu-training-eastus.md.
+// resolve storage network access — see docs/gpu-training-eastus.md.
+
+// ⚠️ ⚠️ ⚠️  LEAKAGE GATE — READ BEFORE STARTING ANY TRAINING RUN  ⚠️ ⚠️ ⚠️
+//
+// The `trainingArgs` parameter in main.bicep currently defaults to Volve
+// ST10010 zarr paths (`surveys/volve-st10010/amplitude.zarr` +
+// `surveys/volve-st10010/fault_label.zarr`). Those paths are scaffolding
+// placeholders ONLY — they MUST NEVER be used for a real training run.
+//
+// Project methodology (app issue x3nc0n/deepseismic2#24) mandates a strict
+// F3 → Volve cross-survey approach:
+//   • TRAIN on F3 Netherlands seismic/fault labels (blind, no Volve labels)
+//   • INFER on Volve (scoring key only — Volve labels are the held-out test set)
+//   • Training on Volve labels directly is PROHIBITED — it would invalidate
+//     the entire cross-survey generalisation experiment.
+//
+// BEFORE running `az containerapp job start`:
+//   1. Confirm F3 data is staged in stdeepseismic2devmx5otn:
+//        staged/surveys/f3/amplitude.zarr
+//        staged/surveys/f3/fault_label.zarr
+//      (The existing f3-netherlands ingest used a different prefix; update
+//       the paths below to match whatever prefix was actually used.)
+//   2. Uncomment the `param trainingArgs` block below, fill in the correct
+//      F3 zarr prefixes, and redeploy with this param file so the job picks
+//      up the new args BEFORE the run is started.
+//   3. Only after a successful redeploy pointing at F3 may a training run begin.
+//
+// ⚠️ DO NOT `az containerapp job start` against the default Volve args. ⚠️
+// ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️ ⚠️
+
+// Operator template: once F3 is staged, uncomment this block, fill in the
+// correct zarr prefixes (verify with `az storage blob list`), and redeploy
+// before starting the job.
+//
+// param trainingArgs = [
+//   '--device'
+//   'cuda'
+//   '--features'
+//   '32'
+//   '--epochs'
+//   '20'
+//   '--data-mode'
+//   'zarr'
+//   '--storage-backend'
+//   'azure'
+//   '--az-seismic-container'
+//   'staged'
+//   '--az-seismic-prefix'
+//   'surveys/f3/amplitude.zarr'           // ← verify actual staged prefix
+//   '--az-label-container'
+//   'staged'
+//   '--az-label-prefix'
+//   'surveys/f3/fault_label.zarr'         // ← verify actual staged prefix
+//   '--checkpoint-dir'
+//   '/checkpoints'
+// ]
+
 using './main.bicep'
 
 param enableGpuProfile = true

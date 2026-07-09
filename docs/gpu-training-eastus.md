@@ -79,23 +79,75 @@ az role assignment create --subscription $SUB --assignee-object-id $PRINCIPAL `
 
 ### 3. Give the training env a network path to the EastUS2 storage
 
-`stdeepseismic2devmx5otn` has `publicNetworkAccess=Disabled`. The training ME is
-public (not VNet-integrated), so allow-list its outbound IP on the storage
-account (cross-region eastus→eastus2 IP rules are honored):
+> ⚠️ **`publicNetworkAccess=Disabled` overrides IP allow-rules.** An IP
+> allow-rule alone does **not** grant access when `publicNetworkAccess` is
+> `Disabled` — Azure evaluates the public-access flag first and rejects the
+> connection before any IP rule is consulted.
+
+The training ME's static outbound IP (`48.216.203.159`) is already on the
+storage account's IP allow-list. That rule will only take effect once
+`publicNetworkAccess` is re-enabled. The required sequence for each training run
+is:
+
+1. **Before the run** — set `publicNetworkAccess=Enabled` (IP rule + default
+   action Deny still in effect, so only the allow-listed IP is admitted):
 
 ```powershell
-$OUT_IP = az containerapp env show --subscription $SUB -g $RG `
-  -n cae-deepseismic2-train-dev --query properties.staticIp -o tsv
-az storage account network-rule add --subscription $SUB `
-  -g rg-deepseismic2-dev --account-name stdeepseismic2devmx5otn --ip-address $OUT_IP
+az storage account update --subscription $SUB `
+  -g rg-deepseismic2-dev --name stdeepseismic2devmx5otn `
+  --public-network-access Enabled
+# Verify the outbound IP rule is still present (added in Phase 2):
+az storage account network-rule list --subscription $SUB `
+  -g rg-deepseismic2-dev --account-name stdeepseismic2devmx5otn -o table
 ```
 
-> If the storage IP rule proves flaky, the fallback (used previously for the
-> Databricks copy) is to temporarily set `--default-action Allow` on the storage
-> account for the duration of the training run, then restore `Deny`. Prefer the
-> IP rule; only touch `default-action` transiently and revert immediately.
+2. **Start the training run** (see Step 4 below).
+
+3. **After the run completes** — restore `Disabled` immediately:
+
+```powershell
+az storage account update --subscription $SUB `
+  -g rg-deepseismic2-dev --name stdeepseismic2devmx5otn `
+  --public-network-access Disabled
+```
+
+This is a transient, revert-after operation. The IP rule (`48.216.203.159`)
+added in Phase 2 remains on the account at all times and constrains access
+whenever `publicNetworkAccess` is re-enabled, so the exposure window is
+narrow (training runtime only).
 
 ### 4. Run training and collect the checkpoint
+
+> ⚠️ **STOP — do not run this step until you have completed the F3 arg repoint
+> and redeploy.** The job's default `trainingArgs` point at Volve ST10010 zarr
+> paths, which are scaffolding placeholders only. Training on Volve labels
+> violates the leakage-free F3→Volve cross-survey methodology decided in app
+> issue x3nc0n/deepseismic2#24 (train on F3, blind-infer Volve — Volve labels
+> are the held-out scoring key and must never be a training input).
+>
+> **Required sequence before `job start`:**
+>
+> 1. Confirm F3 data is staged in `stdeepseismic2devmx5otn` (e.g.
+>    `staged/surveys/f3/amplitude.zarr` + `staged/surveys/f3/fault_label.zarr`).
+>    Verify prefixes with `az storage blob list`.
+> 2. Uncomment and fill in the `param trainingArgs` block in
+>    `bicep/train-eastus/gpu.bicepparam` with the correct F3 zarr prefixes.
+> 3. Redeploy with the updated param file so the job picks up the new args:
+>
+> ```powershell
+> az deployment group create `
+>   --subscription 6a170127-f4d5-4706-af95-e957af9cbcff `
+>   --resource-group rg-deepseismic2-train-eastus `
+>   --name deepseismic2-train-eastus-gpu-f3repoint `
+>   --template-file bicep/train-eastus/main.bicep `
+>   --parameters bicep/train-eastus/gpu.bicepparam
+> ```
+>
+> Only after this redeploy succeeds and the job's args reference F3 paths
+> may you proceed to `job start` below.
+>
+> Also ensure `publicNetworkAccess=Enabled` on `stdeepseismic2devmx5otn`
+> before starting (see Step 3).
 
 ```powershell
 az containerapp job start --subscription $SUB -g $RG -n job-deepseismic2-train-dev
