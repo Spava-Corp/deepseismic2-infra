@@ -8,6 +8,36 @@
 
 ## Learnings
 
+### F3 Ingest Contract + Acquisition Ownership (2026-07-09T18:57:04-05:00)
+
+**Context:** App team (Dallas) answered all three infra questions on x3nc0n/deepseismic2#31 gating the first real cross-survey training run.
+
+**`f3-demo` path correction:** Infra had been internally assuming survey_id `f3` (`staged/surveys/f3/...`). The correct convention is `f3-demo` throughout: `staged/surveys/f3-demo/amplitude.zarr` (array `amplitude`), `staged/surveys/f3-demo/fault_label.zarr` (array `fault_mask`), `staged/surveys/f3-demo/amplitude.json` (geometry sidecar). All IaC, training args, and Kaylee's `gpu.bicepparam` repoint must use `f3-demo`. Decision file locked at `.squad/decisions/inbox/mal-f3-ingest-contract.md`.
+
+**Acquisition ownership finding:** `scripts/download_f3.py` is a **scaffold/documentation script only** — it has `--catalog` (print contract), `--sample` (synthetic proxy), and `--verify` (check presence) modes, but **performs no actual download from TerraNubis**. The script explicitly states "This script does not bundle it." Acquiring the real SEG-Y + OpendTect fault sticks requires a human to register at TerraNubis, accept the CC BY-SA license (click-through), and download manually. Infra **cannot** run acquisition unattended. Proposed: app team / x3nc0n handles TerraNubis download; infra provides SAS write token to `raw` container if needed; infra runs full in-VNet ingest → repoint → train once data lands.
+
+**Infra #19 comment posted:** https://github.com/Spava-Corp/deepseismic2-infra/issues/19#issuecomment-4930633256 — thanked Dallas, confirmed PE Approved + ME recreate in progress + `f3-demo` correction ACK'd, surfaced acquisition ownership ask.
+
+**AKS transient note:** `cae-deepseismic2-train-dev` hit `AKSCapacityHeavyUsage` in EastUS during ME recreate; re-run 29058665010 in progress. Transient capacity issue — not a design problem.
+
+
+
+### EastUS PE Network Design for T4 Training (2026-07-09T17:26:09-05:00)
+
+**Context:** Replacing the fragile transient-public-access hack with a proper private path for the EastUS training satellite.
+
+**Storage policy lock confirmed:** `stdeepseismic2devmx5otn` has `publicNetworkAccess=Disabled` enforced by ALZ policy (NonCompliant findings include `Deny-Storage-NetworkAclsBypass` and multiple GUID-keyed ALZ built-ins). Toggling PNA=Enabled would be reverted by policy. PE is mandatory — this closes the door on any IP-rule-based workaround.
+
+**Topology chosen: self-contained EastUS VNet + cross-region PE.** New VNet `vnet-deepseismic2-train-dev` (`10.1.0.0/16`) in `rg-deepseismic2-train-eastus` with infrastructure subnet `/23` (delegated `Microsoft.App/environments`) and PE subnet `/24`. A new PE `pe-deepseismic2-train-dev-storage` (group `blob`) targets `stdeepseismic2devmx5otn` cross-region (EastUS NIC → EastUS2 storage — fully supported by Azure Private Link). Own `privatelink.blob.core.windows.net` DNS zone, no VNet peering to EastUS2.
+
+**ME must be recreated.** `cae-deepseismic2-train-dev` was created without VNet integration; Azure Container Apps ME VNet integration is a create-time-only property. Recreate forces re-deploy of the GPU profile + training job and re-grant of AcrPull + Storage Blob Data Contributor for the new system identity.
+
+**UAMI gap flagged and approved:** `id-github-deploy-deepseismic2` has no access to `rg-deepseismic2-train-eastus`. Contributor + RBAC Admin must be granted on the train RG before the deploy Action can run. Approved by Mal as a pre-deploy manual step (consistent with issue #10 least-privilege posture).
+
+**Stale IP rule approved for removal:** `48.216.203.159` (training ME static outbound IP) is dead code with PNA=Disabled; removing it in the deploy Action post-PE.
+
+**Decision file:** `.squad/decisions/inbox/mal-eastus-pe-network-design.md`
+
 - Issue #1 requires IaC to model both runtime apps, not just the API: the current gap is `bicep/modules/compute.bicep`, which defines `ca-deepseismic2-api-dev` plus jobs but no `ca-deepseismic2-ui-dev`.
 - Image rollout for this repo is driven from `bicep/main.bicep` and `bicep/parameters/dev.bicepparam`; adding a `frontendImage` parameter is required for UI deployments.
 - Current compute definitions use public placeholder images and do not yet include ACR registry auth or `AcrPull` role assignment patterns, which is a deployment blocker for digest-pinned private images.
@@ -15,6 +45,12 @@
 - `deploy-infra.yml` already validates and deploys `bicep/main.bicep` with `bicep/parameters/dev.bicepparam`, so issue #1 is primarily a Bicep modeling and validation task, not a pipeline redesign.
 
 ## Team Coordination
+
+**2026-07-09T16:05:41-05:00** — Triaged infra #23 (T4 GPU quota granted — add GPU workload profile to cae-deepseismic2-dev). Issue filed by app team asking to add a Consumption T4 GPU profile to `cae-deepseismic2-dev` (EastUS2) and flagging an East US vs East US 2 region mismatch.
+
+**Outcome: Option A confirmed — already delivered.** The satellite GPU environment (`cae-deepseismic2-train-dev`, East US, RG `rg-deepseismic2-train-eastus`, profile `Consumption-GPU-NC8as-T4`) was deployed as Phase 2 of infra #19. No GPU profile was or will be added to `cae-deepseismic2-dev` (EastUS2) for two reasons: (1) the East US quota grant is region-specific and cannot back an EastUS2 profile; (2) the satellite pattern deliberately isolates GPU compute from the serving environment — train in East US, serve in EastUS2. Model weights are portable. Methodology note: training will be F3→Volve per app #24, not Volve-direct (label leakage prevention). Single open blocker is F3 data handshake, tracked on infra #19.
+
+Labels applied: `type:feature`, `priority:p1`, `squad:mal`, `go:yes`. Issue closed as completed. Decision filed at `.squad/decisions/inbox/mal-issue23-region-triage.md`.
 
 **2026-07-09T14:56:58-05:00** — Advisory review of T4 GPU Phase 2 (train-eastus satellite stack). Key findings:
 

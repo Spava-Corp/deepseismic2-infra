@@ -1,6 +1,85 @@
 # Squad Decisions
 
 ## Active Decisions
+
+# EastUS Private Endpoint + VNet Integration — APPROVED
+**Date:** 2026-07-09T17:26:09-05:00  
+**Author:** Mal (Lead, networking gate)  
+**Status:** DESIGN APPROVED; implementation in-progress (kaylee-2, kaylee-3); Awaiting AKS capacity recovery  
+**Closes:** infra #24 (IaC pipeline for train-eastus)
+
+### Decision Summary
+- **Topology:** Self-contained training VNet in EastUS (`10.1.0.0/16`) with cross-region Private Endpoint to storage in EastUS2.
+- **Rationale:** ALZ policy enforces `publicNetworkAccess=Disabled` on storage account. The transient public-access toggle hack is retired. PE is the only permanent path.
+- **VNet integration:** Training Managed Environment must be recreated with VNet integration (create-time only setting). Impact: training RG only.
+- **DNS:** Separate `privatelink.blob.core.windows.net` zone in training RG linked only to training VNet. No interference with EastUS2 serving stack.
+- **Subnetting:** `snet-container-apps` (10.1.0.0/23, delegated to App), `snet-private-endpoints` (10.1.2.0/24).
+- **UAMI scope:** `id-github-deploy-deepseismic2` scoped to `rg-deepseismic2-train-eastus` with Contributor + RBAC Admin roles.
+- **Cleanup:** Stale IP rule `48.216.203.159` removed; dead code once PE live.
+
+### Resources
+- Full spec (24KB design doc): `.squad/decisions/inbox/mal-eastus-pe-network-design.md` (keep for reference)
+- PE connections: both EastUS2 (existing) and EastUS (new) Approved on `stdeepseismic2devmx5otn`
+- Implementation commits: `03d02e7` + `fe45198` (Kaylee-3)
+- ME recreate status: AKSCapacityHeavyUsage transient; re-run in progress (AKS run 29058665010)
+
+---
+
+# F3 Ingest + Training Contract — LOCKED
+**Date:** 2026-07-09T18:57:04-05:00  
+**Author:** Mal (Lead)  
+**Status:** Spec locked; awaiting app team raw data acquisition  
+**Cross-refs:** app x3nc0n/deepseismic2#31, infra #19
+
+### Decision Summary
+- **Survey ID correction:** Use `f3-demo` (not `f3`) in all IaC + training args. App codebase canonical.
+- **Staged artifact contract:** Blob container `staged` → `surveys/f3-demo/amplitude.zarr` (Zarr array `amplitude`), `surveys/f3-demo/fault_label.zarr` (array `fault_mask`), `surveys/f3-demo/amplitude.json` (geometry sidecar).
+- **Ingest script sequence:** (1) `ingest_segy.py` (SEG-Y → amplitude Zarr + geometry JSON), (2) `generate_fault_label.py` (fault sticks + geometry → label Zarr). Use OpendTect fault parser, not Petrel.
+- **Training repoint flags:** Exact args to encode in `gpu.bicepparam` override when F3 data is staged: `--az-seismic-container staged --az-seismic-prefix surveys/f3-demo/amplitude.zarr --az-label-prefix surveys/f3-demo/fault_label.zarr`.
+- **Raw data ownership:** App team (x3nc0n) responsible for TerraNubis download (CC BY-SA license, manual registration). Infra (Kaylee) runs in-VNet ingest once app confirms raw data is uploaded to staging.
+- **Leakage gate:** F3 = training input ONLY. Volve = scoring/eval ONLY. Never a Volve label path in any training invocation (cross-survey methodology from app #24).
+
+### Resources
+- Full spec: `.squad/decisions/inbox/mal-f3-ingest-contract.md`
+- App data request issue: x3nc0n/deepseismic2#31 (Kaylee-2 filed)
+- Infra coordination issue: infra #19 (pending app F3 location confirmation)
+
+---
+
+# EastUS PE Implementation — COMPLETE (IaC) / BLOCKED (ME Recreate)
+**Date:** 2026-07-09T17:36:00-05:00  
+**Author:** Kaylee (Infra Dev)  
+**Status:** Bicep + workflow committed; ME recreate mid-flight (AKS capacity)  
+**Commits:** `03d02e7`, `fe45198`
+
+### What shipped
+- `bicep/train-eastus/main.bicep`: +4 params, +4 vars, 2 NSGs, training VNet, DNS zone + link, cross-region PE, ME vnetConfiguration
+- `.github/workflows/deploy-train-eastus.yml`: New workflow_dispatch pipeline (OIDC, delete+wait+validate+deploy+RBAC+cleanup+verify)
+- `docs/gpu-training-eastus.md`: Removed publicNetworkAccess toggle; added PE description; updated resource table
+
+### Pre-deploy bootstrap (one-time, manual)
+UAMI `id-github-deploy-deepseismic2` granted Contributor + RBAC Admin on `rg-deepseismic2-train-eastus`.
+
+### Current state
+- VNet, NSGs, DNS zone, PE, PE DNS group: **Succeeded** (all resources deployed)
+- PE connection state: **Approved** on both EastUS2 (existing) and EastUS (new)
+- ME `cae-deepseismic2-train-dev`: **Failed** (`AKSCapacityHeavyUsage` transient EastUS platform issue)
+- Training job: **Blocked** (depends on ME)
+
+### Unblocking
+Retry workflow when EastUS AKS capacity recovers: `gh workflow run deploy-train-eastus.yml --ref main -f skip_delete=false`. Automated RBAC + IP rule cleanup in workflow.
+
+---
+
+# Data Request F3 (infra coordination)
+**Date:** 2026-07-09  
+**Author:** Kaylee (Infra Dev)  
+**Status:** Issue filed  
+**Ref:** x3nc0n/deepseismic2#31
+
+App team requested to confirm F3 dataset location + format + availability so infra can stage Zarr ingest. Awaiting app response.
+
+---
 # Mal — T4 GPU Training Review (advisory)
 **Date:** 2026-07-09T14:56:58-05:00  
 **Reviewer:** Mal (Lead)  
