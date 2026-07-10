@@ -2,6 +2,26 @@
 
 ## Active Decisions
 
+# F3 Acquisition Ownership Boundary — LOCKED
+**Date:** 2026-07-09T23:23:35-05:00  
+**Author:** Mal (Lead)  
+**Status:** Infra owns post-landing pipeline; human-gated TerraNubis acquisition pending  
+**Cross-refs:** infra #19, app x3nc0n/deepseismic2#31, app x3nc0n/deepseismic2#24
+
+### Decision Summary
+- **Infra-owned after raw landing:** In-VNet staging/ingest from `raw/f3/f3_seismic.segy` and `raw/f3/fault_sticks/*.dat` on `stdeepseismic2devmx5otn`.
+- **F3 staged outputs:** `staged/surveys/f3-demo/amplitude.zarr` (array `amplitude`) plus `staged/surveys/f3-demo/amplitude.json`; `staged/surveys/f3-demo/fault_label.zarr` (array `fault_mask`).
+- **Training handoff:** Kaylee repoints `gpu.bicepparam` to the corrected `f3-demo` paths and fires a single training job only after raw data and the training managed environment are ready.
+- **Human-gated acquisition:** TerraNubis account registration, CC BY-SA click-through acceptance, and gated download must be performed by x3nc0n or another human data owner. Infra may provide a short-lived user-delegation SAS write URL for the raw-container upload.
+- **Boundary rationale:** The autopilot/infra principal can change Azure through IaC, but cannot create a third-party account, accept a license for Spava-Corp, or perform auth-walled/email-verified downloads.
+- **Leakage gate remains mandatory:** F3 is training input only; Volve sticks are scoring/evaluation key only.
+
+### Resources
+- Infra #19 coordination reply: https://github.com/Spava-Corp/deepseismic2-infra/issues/19#issuecomment-4931979191
+- Source inbox: `.squad/decisions/inbox/mal-f3-acquisition-ownership.md`
+
+---
+
 # EastUS Private Endpoint + VNet Integration — APPROVED
 **Date:** 2026-07-09T17:26:09-05:00  
 **Author:** Mal (Lead, networking gate)  
@@ -423,3 +443,4 @@ is on autopilot (away). Ralph active, monitoring infra + app repos.
 - All meaningful changes require team consensus
 - Document architectural decisions here
 - Keep history focused on work, decisions focused on direction
+

@@ -48,3 +48,7 @@
 - **F3 data asks → app repo:** Issue x3nc0n/deepseismic2#31 filed for F3 SEG-Y + fault-interpretation location/format confirmation.
 - **Infra coordination:** Issue infra #19 comments document status; reply coordinate approach with app team.
 - **Decisions merge (2026-07-09):** Merged 3 inbox entries (mal-eastus-pe-network-design, kaylee-eastus-pe-implemented, mal-f3-ingest-contract) into decisions.md; orchestration logs written for all agents.
+
+## Update — F3 acquisition ownership accepted (2026-07-10T04:23:35Z)
+- Mal accepted infra ownership for the full post-landing F3 pipeline: raw-container handoff, in-VNet SEG-Y/fault-stick ingest, `f3-demo` staged Zarr outputs, `gpu.bicepparam` repoint, and one training fire after ME recovery.
+- TerraNubis registration, CC BY-SA acceptance, and gated download remain human-gated for x3nc0n or another human data owner. Kaylee should execute only after raw files land in `raw/f3/`.
