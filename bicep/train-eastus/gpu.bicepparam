@@ -72,3 +72,25 @@ using './main.bicep'
 
 param enableGpuProfile = true
 param enableTrainingJob = true
+param trainingArgs = [
+  '--data-mode'
+  'zarr'
+  '--storage-backend'
+  'azure'
+  '--az-seismic-container'
+  'staged'
+  '--az-seismic-prefix'
+  'surveys/f3-demo/amplitude.zarr'
+  '--az-label-container'
+  'staged'
+  '--az-label-prefix'
+  'surveys/f3-demo/fault_label.zarr'
+  '--epochs'
+  '50'
+  '--device'
+  'cuda'
+  '--seed'
+  '42'
+  '--checkpoint-dir'
+  '/checkpoints'
+]
