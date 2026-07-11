@@ -343,6 +343,27 @@ resource trainingJob 'Microsoft.App/jobs@2024-03-01' = if (enableTrainingJob) {
             cpu: json(trainingCpu)
             memory: trainingMemory
           }
+          volumeMounts: [
+            {
+              // The container runs as a non-root user and cannot write to the
+              // image root filesystem, so the checkpoint dir (--checkpoint-dir
+              // /checkpoints) must be a writable mounted volume. EmptyDir is
+              // used because the no-shared-key ALZ policy on the storage
+              // account (allowSharedKeyAccess=false) blocks Azure Files SMB
+              // mounts in Container Apps. NOTE: EmptyDir is ephemeral (replica
+              // lifetime) — durable model persistence requires the training
+              // code to upload the final checkpoint to blob via its managed
+              // identity (tracked in app repo x3nc0n/deepseismic2).
+              volumeName: 'checkpoints'
+              mountPath: '/checkpoints'
+            }
+          ]
+        }
+      ]
+      volumes: [
+        {
+          name: 'checkpoints'
+          storageType: 'EmptyDir'
         }
       ]
     }

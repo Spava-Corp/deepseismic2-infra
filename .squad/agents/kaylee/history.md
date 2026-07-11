@@ -52,3 +52,9 @@
 ## Update — F3 acquisition ownership accepted (2026-07-10T04:23:35Z)
 - Mal accepted infra ownership for the full post-landing F3 pipeline: raw-container handoff, in-VNet SEG-Y/fault-stick ingest, `f3-demo` staged Zarr outputs, `gpu.bicepparam` repoint, and one training fire after ME recovery.
 - TerraNubis registration, CC BY-SA acceptance, and gated download remain human-gated for x3nc0n or another human data owner. Kaylee should execute only after raw files land in `raw/f3/`.
+
+## Learnings
+- F3 in-VNet ingest recipe: use a throwaway Ubuntu VM in the storage-PE VNet with a 256GB data disk, system-assigned MI + `Storage Blob Data Contributor`, and AAD `az storage` upload; if direct public SSH is blocked, temporary Azure Bastion tunneling works for SSH/SCP and must be deleted afterward.
+- F3 fault interpretation format: `Rawdata/Faults/FaultA.txt` is 5-column ASCII `X Y Z_ms stick_id point_id` with no header; `Surfaces/Fault_A.flt` is an OpendTect internal/binary fault object (`dTect V3.2` header + binary), not block-header ASCII.
+- `generate_fault_label.py` is still Volve-hardwired (`load_volve_fault_sticks`, 3-column index-space `.dat`), so F3 label generation needs an app-side parser/mapping path for the F3/OpendTect map-coordinate fault sticks.
+- Current F3 raw SEG-Y (`Rawdata/Seismic_data.sgy`) fails strict segyio geometry inference in `ingest_segy.py`: `ilines (631) * xlines (951) * offsets (1)` does not match `600515` traces; per ingest rules, do not use `ignore_geometry` as a hidden workaround.

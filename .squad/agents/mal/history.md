@@ -60,3 +60,10 @@
 ## Team Coordination Notes
 - Use GitHub issues for cross-repo coordination; do not modify the app repo from infra squad work.
 - Kaylee owns implementation after Mal decisions are locked; Wash validates deployments; Scribe merges decisions and keeps histories summarized.
+
+## Learnings
+
+### F3 real ingest app blockers (2026-07-10T20:53Z)
+- Kaylee proved infra's in-VNet F3 ingest harness: throwaway VM inside the EastUS2 VNet with storage Private Endpoint can pull/unzip the real F3 project and run the app ingest path.
+- App blocker 1: real F3 `Rawdata/Seismic_data.sgy` fails segyio structured-geometry inference (`631 x 951 x 1` does not match `600515` traces); app needs tolerant irregular-geometry SEG-Y loading before infra can stage `amplitude.zarr` and `amplitude.json`.
+- App blocker 2: F3 `Rawdata/Faults/FaultA.txt` is a 5-column map-coordinate stick export (`X_m Y_m Z_ms stick_id point_id`), not Volve 3-column index-space `.dat` and not the existing OpendTect `Fault:` block parser; app needs an F3 parser plus existing world-coordinate rasteriser wiring.
