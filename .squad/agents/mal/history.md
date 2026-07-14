@@ -73,3 +73,8 @@
 - **Best-checkpoint selection VERIFIED WORKING:** Now correctly tracks lowest-loss epoch across all 50 epochs (v0.7.2 fix confirmed). Best checkpoint = epoch 50, val_loss=0.6529.
 - **Leakage gate VERIFIED:** F3 only; Volve paths absent in startup logs.
 - **Model quality finding:** 3D UNet produces 0 positive fault predictions on val split (threshold 0.05+) across all 50 epochs. Losses are decreasing (model IS learning), but decision boundary has not crossed detection threshold for F3 fault geometry. Investigation needed: deeper/wider architecture, logit distribution, per-patch fault-fraction filtering (ref app x3nc0n/deepseismic2#24).
+
+### ⚠️ PENDING DECISION: infra #24 training_args workflow_dispatch + UAMI scope (2026-07-14T23:44:53Z)
+- Root finding: v0.8.1 trained with smallest model (`--features` defaulted to 16, never set in production runs). Kaylee posted an experiment MENU on app x3nc0n/deepseismic2#37 with option A (`--features 32 --epochs 100 --lr 1e-3` ~55min on warm T4) for app team to pick.
+- **ESCALATION: infra #24 training_args input enhancement** is entangled with UAMI credential scope decision. The new `training_args` field (to override CLI defaults per run) requires a decision: should `id-github-deploy-deepseismic2` UAMI retain Contributor on `rg-deepseismic2-train-eastus`, or scope down post-infrastructure-readiness? Awaiting Mal approval before implementing training_args field in workflow_dispatch.
+- Reference: Wash awareness may be warranted on UAMI least-privilege boundary if this affects future multi-team delegations.
