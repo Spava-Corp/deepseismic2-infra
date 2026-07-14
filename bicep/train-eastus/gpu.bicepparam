@@ -73,13 +73,13 @@ using './main.bicep'
 param enableGpuProfile = true
 param enableTrainingJob = true
 
-// v0.7.2 — imported from ghcr.io/x3nc0n/deepseismic2-api:fe9126b (git tag v0.7.2)
-// on 2026-07-13. Pinned by digest for reproducibility.
-param trainingImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:8e296baf947399e6855cc628dc2e3795caa44dfc66620c61306dee0b2e2ca6b6'
+// v0.7.3 — imported from ghcr.io/x3nc0n/deepseismic2-api:2f3ed81 (git tag v0.7.3)
+// on 2026-07-14. Pinned by digest for reproducibility.
+// Fix over v0.7.2: best-by-val-loss fallback now tracks lowest-loss epoch across
+// ALL epochs (v0.7.2 only fired on epoch 1 due to `not best_saved` guard).
+param trainingImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:1e5b4a53269cfaff9df01b85756a2adf645c86df3f9fb8d548fd6d74a8cfe275'
 
-// v0.7.2 re-run — F3 fault detection, run v072-20260713
-// Fixes from v0.7.1: per-epoch val threshold sweep, val AP metric,
-// best-by-val-loss fallback (best.pt always saved), persisted decision threshold.
+// v0.7.3 re-run — F3 fault detection, run v073-20260714
 // App issue: x3nc0n/deepseismic2#37
 param trainingArgs = [
   '--data-mode'
@@ -109,5 +109,5 @@ param trainingArgs = [
   '--checkpoint-dir'
   '/checkpoints'
   '--checkpoint-upload-prefix'
-  'checkpoints/f3-demo/v072-20260713'
+  'checkpoints/f3-demo/v073-20260714'
 ]
