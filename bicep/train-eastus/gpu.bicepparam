@@ -79,7 +79,9 @@ param enableTrainingJob = true
 // retains best-by-val-loss fallback tracking lowest-loss epoch across ALL epochs.
 param trainingImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:ee5590749ce6a6d91cf4c9a36104fcadccded3fbe1f446e6691461495b539f60'
 
-// v0.8.1 run — F3 fault detection, run v081-20260714
+// Option A — F3 fault detection, run v081-features32-20260714
+// Hyperparameter experiment: --features 32 (4× params vs default 16)
+// --epochs 100, --lr 1e-3 (app default). Image unchanged from v0.8.1.
 // App issue: x3nc0n/deepseismic2#37
 param trainingArgs = [
   '--data-mode'
@@ -94,12 +96,14 @@ param trainingArgs = [
   'staged'
   '--az-label-prefix'
   'surveys/f3-demo/fault_label.zarr'
+  '--features'
+  '32'
   '--epochs'
-  '50'
+  '100'
   '--batch-size'
   '4'
   '--lr'
-  '5e-4'
+  '1e-3'
   '--num-workers'
   '4'
   '--device'
@@ -109,5 +113,5 @@ param trainingArgs = [
   '--checkpoint-dir'
   '/checkpoints'
   '--checkpoint-upload-prefix'
-  'checkpoints/f3-demo/v081-20260714'
+  'checkpoints/f3-demo/v081-features32-20260714'
 ]
