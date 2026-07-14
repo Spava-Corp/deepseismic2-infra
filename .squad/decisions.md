@@ -438,6 +438,190 @@ fault-detection model, communicating back-and-forth through GitHub issues while 
 is on autopilot (away). Ralph active, monitoring infra + app repos.
 **Why:** User directive — captured for team memory and autopilot operating mode.
 
+---
+
+# F3 Technical Findings — Geometry + Fault Format
+**Date:** 2026-07-10T19:05Z
+**Author:** Kaylee (Infra Dev)
+**Status:** DOCUMENTED; app-side parser needed
+**Cross-ref:** Spava-Corp/deepseismic2-infra#19, app x3nc0n/deepseismic2#31
+
+## F3 SEG-Y Geometry Issue
+
+F3 ingest CLI `scripts/ingest_segy.py` failed when processing real F3 data `Rawdata/Seismic_data.sgy`:
+
+```
+ValueError: Invalid dimensions, ilines (631) * xlines (951) * offsets (1) should match the number of traces (600515)
+```
+
+Expected geometry (public reference): inline 100–750 (651), crossline 300–1250 (951), Z 0–1.848s step 0.004 (~463 samples).  
+Actual geometry not emitted; segyio strict inference failed. **App-side fix needed:** SEG-Y loader must tolerate irregular geometry (e.g., `ignore_geometry=True`, per-trace IL/XL binning, padding/dedup).
+
+## F3 Fault Format Characterization
+
+F3 includes two fault representations:
+
+1. **`Rawdata/Faults/FaultA.txt`** — ASCII, 5-column map-coordinate table (no header), 207 rows:
+   - Column 1: X coordinate (project/map meters)
+   - Column 2: Y coordinate (project/map meters)
+   - Column 3: Z/TWT (ms)
+   - Column 4: stick ID (0–12 in this file)
+   - Column 5: point ID within stick (zero-based)
+   
+   Representative head:
+   ```
+   624690.0625	6074133	294.465	0	0
+   624643.8125	6074132	368.093	0	1
+   624597.875	6074130.5	443.721	0	2
+   ```
+
+2. **`Surfaces/Fault_A.flt`** — OpendTect internal/binary object; begins `dTect V3.2`, `Fault`, `Format version: 3`; treat as binary, not text.
+
+**App-side parser needed:** F3 requires a new fault-stick parser grouping rows by `stick_id`, world-coordinate rasterizer wiring (map → IL/XL via affine from `amplitude.json` + survey metadata), and `generate_fault_label.py` integration.
+
+---
+
+# Mal — F3 App-Side Blockers (Coordination Note)
+**Date:** 2026-07-10T20:53Z
+**Author:** Mal (Lead)
+**Status:** Infra documented; app action required
+**Cross-refs:** app x3nc0n/deepseismic2#31, infra #19, #24
+
+## Finding
+
+Kaylee proved the infra in-VNet ingest harness works end-to-end, but F3 data landing is blocked by two app-code gaps. Infra cannot modify app codebase; coordination posted to app issue x3nc0n/deepseismic2#31.
+
+## Ask 1: SEG-Y Geometry Tolerance
+
+Real F3 `Rawdata/Seismic_data.sgy` fails current `segy_loader.py` strict geometry validation.
+
+**App action:** Update `src/deepseismic/ingest/segy_loader.py` to tolerate irregular F3 geometry by reading per-trace IL/XL headers with `ignore_geometry=True` or equivalent, binning onto the IL/XL grid, and padding/de-duping as needed; output same amplitude Zarr + sidecar format.
+
+## Ask 2: F3 Fault-Stick Parser + World Rasterizer Wiring
+
+F3 `Rawdata/Faults/FaultA.txt` is a 5-column map-coordinate stick file — fits neither `load_volve_fault_sticks` nor `parse_opendtect_fault_sticks`.
+
+**App action:** Add F3 fault-stick parser grouping rows by `stick_id`; rasterize via `FaultMaskGenerator.add_fault_sticks(...)` using world-to-IL/XL affine (from `amplitude.json` + survey metadata); wire `scripts/generate_fault_label.py` to accept `--fault-stick-dir Rawdata/Faults --amplitude-json <f3-demo amplitude.json>`.
+
+## Sequencing
+
+1. App lands SEG-Y irregular-geometry loader.
+2. App lands F3 5-column fault parser + world-coordinate rasterizer.
+3. Infra re-runs in-VNet ingest → stages `staged/surveys/f3-demo/{amplitude.zarr, amplitude.json, fault_label.zarr}`.
+4. Infra fires T4 training job (pending separate EastUS ME capacity recovery).
+
+Leakage gate unchanged: F3 only for training; Volve labels = evaluation/scoring only.
+
+---
+
+# Kaylee F3 In-VNet Ingest Proof-of-Concept — Blocked
+**Date:** 2026-07-10T19:05Z
+**Author:** Kaylee (Infra Dev)
+**Status:** EXECUTED; blocked by app-side parser
+**Cross-ref:** Spava-Corp/deepseismic2-infra#19
+
+## What Happened
+
+Deployed in-VNet F3 ingest PoC using throwaway resources (VM, temp ACA job, Bastion, temp subnet) to validate the infra path before app data lands. Resources cleaned up post-run.
+
+## Blockers (Cannot Proceed Without App)
+
+1. **SEG-Y ingest failed** → `Rawdata/Seismic_data.sgy` fails segyio strict geometry inference (631×951×1 ≠ 600515 traces).
+2. **No amplitude staged** → ingest_segy.py error prevented Zarr output; `staged/surveys/f3-demo/` remains empty.
+3. **Fault format documented** → FaultA.txt is 5-column map-coordinate; requires app-side parser + world-rasterizer wiring.
+
+## Artifacts
+
+- `gpu.bicepparam` repointed to F3 demo paths (commit `291f3c8`) and bicep build validated.
+- VM, disks, NIC, PIPs, NAT gateway, subnet, Bastion, throwaway ACA job, temp transfer storage all cleaned up.
+- No stray f3/vm-f3/bastion resources remain.
+
+---
+
+# Standing Decision: Training Re-run Path (In-Place vs. Full Recreate)
+**Date:** 2026-07-13T21:15:00-07:00
+**Author:** Kaylee (Infra Dev)
+**Status:** ESTABLISHED RULE
+**Rationale:** Avoid `AKSCapacityHeavyUsage` recreate loops; use minimal workflow when infrastructure is healthy
+
+## Rule
+
+When ME + job are already `Succeeded` and only image tag / training args change:
+
+**Do NOT** run the destructive workflow (`skip_delete=false`). Instead:
+
+1. Import new image GHCR→ACR.
+2. Update `gpu.bicepparam` (image digest + trainingArgs).
+3. Trigger `deploy-train-eastus.yml` with **`skip_delete=true`** (validate → ARM → RBAC → PE verify; no delete).
+4. `az containerapp job start`.
+
+## Rationale
+
+- ME + VNet + PE are immutable once created (VNet = create-time only).
+- Destructive path risks `AKSCapacityHeavyUsage` timeouts (12 failures on 2026-07-11).
+- `skip_delete=true` still runs RBAC + PE verification; it is the correct minimal path when infra is provisioned.
+
+## Evidence
+
+v0.7.2 re-run (2026-07-13) via this path: **Succeeded** in 27m32s. All artifacts landed in `staged/checkpoints/f3-demo/v072-20260713/`. Val IoU/AP = 0.0000 (model quality, not pipeline). `best.pt` = epoch 50, val_loss 0.6417 — v0.7.2 best-by-loss fix confirmed.
+
+---
+
+# Kaylee v0.8.1 Deploy + F3 Training Run — SUCCESS
+**Date:** 2026-07-14T14:40:23Z
+**Author:** Kaylee (Infra Dev)
+**Status:** COMPLETE; model quality investigation ongoing
+**Cross-refs:** x3nc0n/deepseismic2#37, Spava-Corp/deepseismic2-infra#19
+
+## Decision
+
+Deploy deepseismic2-api v0.8.1 to training job and execute 50-epoch F3 fault-detection training on T4 GPU.
+
+**Rationale:** v0.8.1 = v0.7.3 (best-by-val-loss fix) + Gradio pin (<6) for UI stability. Best-by-loss was critical gate after v0.7.2 stuck at epoch 1. Gradio fix ensures future inference runs don't crash on major version bump.
+
+## Execution Path
+
+In-place re-run (ME already healthy; no recreate): 
+
+- GHCR `b4458c9` → ACR `sha256:ee5590749ce6a6d91cf4c9a36104fcadccded3fbe1f446e6691461495b539f60`
+- `gpu.bicepparam` updated: image digest + prefix `checkpoints/f3-demo/v081-20260714`
+- ARM validate: Succeeded
+- Commit `55404fe` pushed to main
+- Workflow `Deploy Train EastUS` (run 29338392438, `skip_delete=true`): Succeeded 2m34s
+- Prior session v0.7.3 run (`6hb3tt8`) was still executing; v0.8.1 started after completion
+- v0.8.1 execution `job-deepseismic2-train-dev-5ch966f`: **Succeeded 28m39s**
+
+## Outcome
+
+| Metric | Value |
+|--------|-------|
+| Artifacts | `staged/checkpoints/f3-demo/v081-20260714/{best.pt, latest.pt, run_config.json}` |
+| Val IoU (threshold 0.05) | 0.0000 (all 50 epochs) |
+| Val AP | 0.0000 (all 50 epochs) |
+| Best checkpoint | Epoch 50 (lowest val_loss=0.6529) |
+| Selection method | Loss fallback (no positives at 0.05 threshold) |
+
+## Correctness Verification
+
+✓ **Best-checkpoint fix WORKS**: Tracked lowest-loss epoch across all 50 epochs (not stuck at epoch 1).  
+✓ **Leakage gate VERIFIED**: Only `staged/surveys/f3-demo/{amplitude,fault_label}.zarr` used; Volve paths absent in startup logs.
+
+## Model Quality Finding
+
+Pipeline and checkpoint selection are correct. Remaining issue is model behavior:
+
+- 3D UNet produces **no positive fault predictions** on val split at any threshold (0.05+).
+- Both training and validation losses **are decreasing** → model IS learning.
+- Decision boundary has not crossed detection threshold for F3 fault geometry.
+
+**Investigation paths** (app team, ref x3nc0n/deepseismic2#24):
+- Deeper/wider UNet architecture
+- Logit distribution analysis (confirm preds not near-uniform)
+- Val-split fault density: only 3.1% of patches contain fault
+- Per-patch fault-fraction filtering on validation
+
+---
+
 ## Governance
 
 - All meaningful changes require team consensus

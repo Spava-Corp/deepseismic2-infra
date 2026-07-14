@@ -67,3 +67,9 @@
 - Kaylee proved infra's in-VNet F3 ingest harness: throwaway VM inside the EastUS2 VNet with storage Private Endpoint can pull/unzip the real F3 project and run the app ingest path.
 - App blocker 1: real F3 `Rawdata/Seismic_data.sgy` fails segyio structured-geometry inference (`631 x 951 x 1` does not match `600515` traces); app needs tolerant irregular-geometry SEG-Y loading before infra can stage `amplitude.zarr` and `amplitude.json`.
 - App blocker 2: F3 `Rawdata/Faults/FaultA.txt` is a 5-column map-coordinate stick export (`X_m Y_m Z_ms stick_id point_id`), not Volve 3-column index-space `.dat` and not the existing OpendTect `Fault:` block parser; app needs an F3 parser plus existing world-coordinate rasteriser wiring.
+
+### v0.8.1 T4 training run confirmed best-checkpoint fix; model quality under investigation (2026-07-14T14:40:23Z)
+- Kaylee executed 50-epoch v0.8.1 run on F3-demo data via in-place deployment (`skip_delete=true`). Succeeded 28m39s.
+- **Best-checkpoint selection VERIFIED WORKING:** Now correctly tracks lowest-loss epoch across all 50 epochs (v0.7.2 fix confirmed). Best checkpoint = epoch 50, val_loss=0.6529.
+- **Leakage gate VERIFIED:** F3 only; Volve paths absent in startup logs.
+- **Model quality finding:** 3D UNet produces 0 positive fault predictions on val split (threshold 0.05+) across all 50 epochs. Losses are decreasing (model IS learning), but decision boundary has not crossed detection threshold for F3 fault geometry. Investigation needed: deeper/wider architecture, logit distribution, per-patch fault-fraction filtering (ref app x3nc0n/deepseismic2#24).
