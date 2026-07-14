@@ -72,6 +72,15 @@ using './main.bicep'
 
 param enableGpuProfile = true
 param enableTrainingJob = true
+
+// v0.7.2 — imported from ghcr.io/x3nc0n/deepseismic2-api:fe9126b (git tag v0.7.2)
+// on 2026-07-13. Pinned by digest for reproducibility.
+param trainingImage = 'acrdeepseismic2devmx5otn.azurecr.io/deepseismic2-api@sha256:8e296baf947399e6855cc628dc2e3795caa44dfc66620c61306dee0b2e2ca6b6'
+
+// v0.7.2 re-run — F3 fault detection, run v072-20260713
+// Fixes from v0.7.1: per-epoch val threshold sweep, val AP metric,
+// best-by-val-loss fallback (best.pt always saved), persisted decision threshold.
+// App issue: x3nc0n/deepseismic2#37
 param trainingArgs = [
   '--data-mode'
   'zarr'
@@ -87,10 +96,18 @@ param trainingArgs = [
   'surveys/f3-demo/fault_label.zarr'
   '--epochs'
   '50'
+  '--batch-size'
+  '4'
+  '--lr'
+  '5e-4'
+  '--num-workers'
+  '4'
   '--device'
   'cuda'
   '--seed'
   '42'
   '--checkpoint-dir'
   '/checkpoints'
+  '--checkpoint-upload-prefix'
+  'checkpoints/f3-demo/v072-20260713'
 ]
