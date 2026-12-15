@@ -37,6 +37,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: tinycorp
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
@@ -204,6 +205,37 @@ jobs:
               --resource-group "$RESOURCE_GROUP" \
               --name "deepseismic2-dev-${{ github.run_number }}" \
               --query properties.outputs
+
+      - name: Verify serving app health
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in ca-deepseismic2-api-dev ca-deepseismic2-ui-dev; do
+            healthy=false
+            for attempt in $(seq 1 30); do
+              state=$(az containerapp show --resource-group "$RESOURCE_GROUP" --name "$app" --output json)
+              if jq -e '.properties.provisioningState == "Succeeded"
+                and .properties.runningStatus == "Running"
+                and (.properties.latestRevisionName | length > 0)
+                and .properties.latestRevisionName == .properties.latestReadyRevisionName' <<< "$state" > /dev/null; then
+                revision=$(jq -r '.properties.latestRevisionName' <<< "$state")
+                health=$(az containerapp revision show --resource-group "$RESOURCE_GROUP" \
+                  --name "$app" --revision "$revision" --query properties.healthState --output tsv)
+                if [[ "$health" == "Healthy" ]]; then
+                  echo "$app: $revision is healthy"
+                  healthy=true
+                  break
+                fi
+              fi
+              echo "Waiting for $app to become healthy ($attempt/30)"
+              sleep 10
+            done
+            if [[ "$healthy" != true ]]; then
+              az containerapp revision list --resource-group "$RESOURCE_GROUP" --name "$app" --output table
+              echo "::error::$app did not reach a healthy ready revision"
+              exit 1
+            fi
+          done
 
       # ---------------------------------------------------------------------
       # Garbage-collect stale Container App revisions.

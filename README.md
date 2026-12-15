@@ -65,7 +65,7 @@ The workflow:
 2. Bootstraps ACR `acrdeepseismic2tc0e53bb5d` and a user-assigned `AcrPull` identity
 3. Imports the pinned API/UI images from GHCR into TinyCorp ACR and verifies their digests; manual `acr_tag` inputs can import and pin a new release instead
 4. Validates and deploys `bicep/main.bicep` with `bicep/parameters/dev.bicepparam`
-5. Prints deployment endpoints and removes stale app revisions
+5. Prints deployment endpoints, requires healthy/ready API and UI revisions, and removes stale app revisions
 
 The pre-authorized pull identity allows private images to start on a fresh deployment; app system identities remain available for runtime data access. The Container Apps environment remains internal/VNet-only, so endpoint access requires connectivity into that network. Existing datasets and model checkpoints are **not** migrated by deployment. GPU training remains deferred.
 
