@@ -41,6 +41,9 @@ param privateEndpointsSubnetPrefix string = '10.0.2.0/24'
 @description('Enable the Azure Container Registry private endpoint after the registry SKU is upgraded to Premium.')
 param enableContainerRegistryPrivateEndpoint bool = false
 
+@description('Container registry name override for a tenant cutover. Empty preserves subscription-derived naming.')
+param containerRegistryName string = ''
+
 @description('Backend container image. Public image default keeps the first deployment cheap and working.')
 param backendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
@@ -59,7 +62,7 @@ param bakeJobImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworl
 var uniqueSuffix = substring(uniqueString(subscription().subscriptionId, resourceGroup().name, projectName, environment), 0, 6)
 var compactName = toLower('${projectName}${environment}${uniqueSuffix}')
 var storageAccountName = 'st${compactName}'
-var acrName = 'acr${compactName}'
+var acrName = empty(containerRegistryName) ? 'acr${compactName}' : containerRegistryName
 var keyVaultName = 'kv-ds2${environment}${uniqueSuffix}'
 var logAnalyticsName = 'log-${projectName}-${environment}-${uniqueSuffix}'
 var appInsightsName = 'appi-${projectName}-${environment}-${uniqueSuffix}'
@@ -171,6 +174,7 @@ module compute 'modules/compute.bicep' = {
     aiSearchEndpoint: aiSearch.outputs.endpoint
     openAiEndpoint: openAi.outputs.endpoint
     containerRegistryLoginServer: containerRegistry.outputs.loginServer
+    containerRegistryIdentityId: containerRegistry.outputs.pullIdentityId
     tags: tags
   }
 }

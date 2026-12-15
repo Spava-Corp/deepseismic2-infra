@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       acr_tag:
-        description: 'Tag to apply in ACR (e.g. v0.6.1). Leave blank to skip image import and deploy the digests already pinned in dev.bicepparam.'
+        description: 'Tag to apply in ACR (e.g. v0.6.1). Leave blank to import and deploy the digests already pinned in dev.bicepparam.'
         required: false
         default: ''
       ghcr_api_ref:
@@ -19,6 +19,10 @@ on:
         required: false
         default: ''
 
+concurrency:
+  group: deploy-tinycorp-dev
+  cancel-in-progress: false
+
 permissions:
   id-token: write
   contents: write
@@ -26,12 +30,13 @@ permissions:
 env:
   RESOURCE_GROUP: rg-deepseismic2-dev
   LOCATION: eastus2
-  ACR_NAME: acrdeepseismic2devmx5otn
-  ACR_LOGIN_SERVER: acrdeepseismic2devmx5otn.azurecr.io
+  ACR_NAME: acrdeepseismic2tc0e53bb5d
+  ACR_LOGIN_SERVER: acrdeepseismic2tc0e53bb5d.azurecr.io
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: tinycorp
 
     steps:
       - name: Checkout
@@ -44,6 +49,53 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      - name: Verify TinyCorp deployment target
+        shell: pwsh
+        run: ./scripts/assert-azure-target.ps1
+
+      - name: Bootstrap registry and image-pull identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --name deepseismic2-registry-${{ github.run_number }} \
+            --template-file bicep/modules/container-registry.bicep \
+            --parameters registryName="$ACR_NAME" location="$LOCATION" \
+              tags='{"project":"deepseismic2","environment":"dev","costCenter":"poc"}' \
+            --output none
+
+      - name: Import pinned app images into TinyCorp
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.acr_tag == '' }}
+        shell: bash
+        env:
+          GHCR_USER: ${{ secrets.GHCR_USERNAME || 'x3nc0n' }}
+          GHCR_PAT: ${{ secrets.GHCR_PAT }}
+        run: |
+          set -euo pipefail
+          : "${GHCR_PAT:?GHCR_PAT with read:packages is required to import private application images}"
+          az bicep build-params --file bicep/parameters/dev.bicepparam \
+            --outfile "$RUNNER_TEMP/dev.parameters.json"
+          jq -er '.parameters | to_entries[]
+            | select(.key | IN("backendImage", "frontendImage", "preprocessJobImage", "inferenceJobImage", "bakeJobImage"))
+            | .value.value' "$RUNNER_TEMP/dev.parameters.json" | sort -u > "$RUNNER_TEMP/images.txt"
+          mapfile -t images < "$RUNNER_TEMP/images.txt"
+          ((${#images[@]} > 0)) || { echo "::error::No pinned application images found"; exit 1; }
+          for image in "${images[@]}"; do
+            [[ "$image" == "$ACR_LOGIN_SERVER/"* ]] || { echo "::error::Unexpected image registry: $image"; exit 1; }
+            repository_digest="${image#"$ACR_LOGIN_SERVER/"}"
+            [[ "$repository_digest" == *@sha256:* ]] || { echo "::error::Image must be pinned by digest: $image"; exit 1; }
+            repository="${repository_digest%@*}"
+            digest="${repository_digest#*@}"
+            az acr import --name "$ACR_NAME" \
+              --source "ghcr.io/x3nc0n/$repository_digest" \
+              --image "$repository:pin-${digest#sha256:}" \
+              --username "$GHCR_USER" --password "$GHCR_PAT" --force
+            actual=$(az acr repository show --name "$ACR_NAME" \
+              --image "$repository_digest" --query digest --output tsv)
+            [[ "$actual" == "$digest" ]] || { echo "::error::Imported digest mismatch for $image"; exit 1; }
+          done
+
       # ---------------------------------------------------------------------
       # Import the app team's GHCR images into ACR as the deploy UAMI
       # (OIDC, vars.AZURE_CLIENT_ID) so no human PIM elevation is
@@ -54,33 +106,34 @@ jobs:
       - name: Import app images (GHCR -> ACR)
         id: import
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.acr_tag != '' }}
+        env:
+          ACR_TAG: ${{ inputs.acr_tag }}
+          API_SRC: ${{ inputs.ghcr_api_ref }}
+          UI_SRC: ${{ inputs.ghcr_ui_ref }}
+          GHCR_USER: ${{ secrets.GHCR_USERNAME || 'x3nc0n' }}
+          GHCR_PAT: ${{ secrets.GHCR_PAT }}
         uses: azure/cli@v2
         with:
           azcliversion: latest
           inlineScript: |
             set -euo pipefail
-            ACR_TAG='${{ inputs.acr_tag }}'
-            API_SRC='${{ inputs.ghcr_api_ref }}'
-            UI_SRC='${{ inputs.ghcr_ui_ref }}'
+            : "${GHCR_PAT:?GHCR_PAT with read:packages is required}"
             [ -z "$API_SRC" ] && API_SRC="ghcr.io/x3nc0n/deepseismic2-api:${ACR_TAG}"
             [ -z "$UI_SRC" ] && UI_SRC="ghcr.io/x3nc0n/deepseismic2-ui:${ACR_TAG}"
 
             # Username for GHCR token auth defaults to the package owner; only
             # the read:packages PAT (secrets.GHCR_PAT) must be configured.
-            GHCR_USER='${{ secrets.GHCR_USERNAME }}'
-            [ -z "$GHCR_USER" ] && GHCR_USER="x3nc0n"
-
             echo "Importing API: $API_SRC -> ${ACR_NAME}/deepseismic2-api:${ACR_TAG}"
             az acr import -n "$ACR_NAME" --source "$API_SRC" \
               --image "deepseismic2-api:${ACR_TAG}" \
               --username "$GHCR_USER" \
-              --password "${{ secrets.GHCR_PAT }}" --force
+              --password "$GHCR_PAT" --force
 
             echo "Importing UI:  $UI_SRC -> ${ACR_NAME}/deepseismic2-ui:${ACR_TAG}"
             az acr import -n "$ACR_NAME" --source "$UI_SRC" \
               --image "deepseismic2-ui:${ACR_TAG}" \
               --username "$GHCR_USER" \
-              --password "${{ secrets.GHCR_PAT }}" --force
+              --password "$GHCR_PAT" --force
 
             API_DIGEST=$(az acr repository show -n "$ACR_NAME" --image "deepseismic2-api:${ACR_TAG}" --query digest -o tsv)
             UI_DIGEST=$(az acr repository show -n "$ACR_NAME" --image "deepseismic2-ui:${ACR_TAG}" --query digest -o tsv)
@@ -117,8 +170,9 @@ jobs:
           if git diff --cached --quiet; then
             echo "No digest changes to commit."
           else
-            git commit -m "chore(deploy): pin ${ACR_TAG} image digests [skip ci]"
-            git push || echo "::warning::Could not push digest pin (branch protection?); deploying updated working-tree file anyway."
+            git commit -m "chore(deploy): pin ${ACR_TAG} image digests [skip ci]" \
+              -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
+            git push
           fi
 
       - name: Validate template

@@ -5,6 +5,8 @@ on:
     paths:
       - 'bicep/**'
       - '.github/workflows/validate-bicep.yml'
+      - '.github/workflows/deploy-infra.yml'
+      - 'scripts/assert-azure-target.ps1'
 
 permissions:
   id-token: write
@@ -17,6 +19,7 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    environment: tinycorp
 
     steps:
       - name: Checkout
@@ -53,6 +56,10 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify TinyCorp deployment target
+        shell: pwsh
+        run: ./scripts/assert-azure-target.ps1
 
       - name: What-if
         uses: azure/cli@v2

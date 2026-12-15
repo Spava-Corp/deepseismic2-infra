@@ -33,35 +33,24 @@ scripts/             Local helper scripts for deploy + Volve upload
 
 ## Prerequisites
 
-1. Azure subscription in tenant `ef4ecf0b-a160-444b-a405-ce3bf1f98752`
-2. Contributor access to the target subscription/resource group
+1. TinyCorp tenant `d12fb61e-6f2f-4809-9e8d-f9581ceb4fee`, subscription **TC-OnlineLZ-00** (`0e53bb5d-b0db-44cf-960f-e58d0f7fe5f7`)
+2. Pre-created resource group `rg-deepseismic2-dev` in `eastus2`
 3. Azure CLI with Bicep support installed locally for manual runs
-4. GitHub Actions secret named `AZURE_CREDENTIALS`
+4. GitHub Actions environment `tinycorp` with the OIDC configuration below, plus repository secret `GHCR_PAT` with `read:packages` access to the private application images
 
-## GitHub secret setup
+## GitHub Actions identity
 
-Create a service principal with access to the deployment subscription, then store the JSON output in `AZURE_CREDENTIALS`.
+Deploy, validation, and teardown use the `tinycorp` environment and a user-assigned managed identity, not a stored Azure client secret.
 
-Example:
+| Environment variable | Value |
+|---|---|
+| `AZURE_TENANT_ID` | `d12fb61e-6f2f-4809-9e8d-f9581ceb4fee` |
+| `AZURE_SUBSCRIPTION_ID` | `0e53bb5d-b0db-44cf-960f-e58d0f7fe5f7` |
+| `AZURE_CLIENT_ID` | `ea5d6676-9dd4-4dca-8435-4260933c3da4` |
 
-```bash
-az ad sp create-for-rbac \
-  --name "deepseismic2-infra-gha" \
-  --role Contributor \
-  --scopes /subscriptions/<subscription-id> \
-  --sdk-auth
-```
+Identity `id-github-deploy-deepseismic2` lives in the workload resource group. Its federated credential uses issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and subject `repo:Spava-Corp/deepseismic2-infra:environment:tinycorp`. Grant **Contributor** and **Role Based Access Control Administrator** only at `rg-deepseismic2-dev` scope. Resource provider registration and resource group/identity creation are one-time administrative bootstrap operations, not workload deployments.
 
-Required JSON shape:
-
-```json
-{
-  "clientId": "<app-id>",
-  "clientSecret": "<password>",
-  "subscriptionId": "<subscription-id>",
-  "tenantId": "ef4ecf0b-a160-444b-a405-ce3bf1f98752"
-}
-```
+Every Azure-enabled workflow checks the authenticated tenant and subscription before performing Azure operations. GPU training is deliberately gated off during this cutover (`ENABLE_GPU_TRAINING` is unset/false): its old storage/registry references and TinyCorp GPU quota must be addressed before that repository variable can be enabled.
 
 ## Deploy
 
@@ -72,16 +61,18 @@ Required JSON shape:
 
 The workflow:
 
-1. Logs into Azure
-2. Creates the resource group if needed
-3. Validates the Bicep
-4. Deploys `bicep/main.bicep` with `bicep/parameters/dev.bicepparam`
-5. Prints key endpoints
+1. Logs into TinyCorp using environment-scoped OIDC and verifies the exact tenant/subscription
+2. Bootstraps ACR `acrdeepseismic2tc0e53bb5d` and a user-assigned `AcrPull` identity
+3. Imports the pinned API/UI images from GHCR into TinyCorp ACR and verifies their digests; manual `acr_tag` inputs can import and pin a new release instead
+4. Validates and deploys `bicep/main.bicep` with `bicep/parameters/dev.bicepparam`
+5. Prints deployment endpoints and removes stale app revisions
+
+The pre-authorized pull identity allows private images to start on a fresh deployment; app system identities remain available for runtime data access. The Container Apps environment remains internal/VNet-only, so endpoint access requires connectivity into that network. Existing datasets and model checkpoints are **not** migrated by deployment. GPU training remains deferred.
 
 ### Local
 
 ```powershell
-.\scripts\deploy.ps1 -SubscriptionId <subscription-id>
+.\scripts\deploy.ps1 -SubscriptionId 0e53bb5d-b0db-44cf-960f-e58d0f7fe5f7
 ```
 
 ## Teardown
@@ -89,10 +80,11 @@ The workflow:
 Use the **Destroy Infra** workflow or run:
 
 ```powershell
-az group delete --name rg-deepseismic2-dev --yes --no-wait
+az group delete --subscription 0e53bb5d-b0db-44cf-960f-e58d0f7fe5f7 --name rg-deepseismic2-dev --yes --no-wait
 ```
 
 This is deliberate cost control. For a PoC, deleting the whole resource group is cheaper than babysitting idle resources.
+It also deletes both managed identities; repeat the administrative OIDC bootstrap before deploying again.
 
 ## Parameterization
 

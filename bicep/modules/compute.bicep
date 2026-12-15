@@ -58,6 +58,9 @@ param openAiEndpoint string
 @description('Login server of the Azure Container Registry that stores runtime images.')
 param containerRegistryLoginServer string
 
+@description('Pre-authorized user-assigned identity for private image pulls on the first deployment.')
+param containerRegistryIdentityId string
+
 @description('Common resource tags.')
 param tags object
 
@@ -95,7 +98,10 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'SystemAssigned, UserAssigned'
+    userAssignedIdentities: {
+      '${containerRegistryIdentityId}': {}
+    }
   }
   properties: {
     managedEnvironmentId: environment.id
@@ -104,7 +110,7 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: containerRegistryLoginServer
-          identity: 'system'
+          identity: containerRegistryIdentityId
         }
       ]
       ingress: {
@@ -166,7 +172,10 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'SystemAssigned, UserAssigned'
+    userAssignedIdentities: {
+      '${containerRegistryIdentityId}': {}
+    }
   }
   properties: {
     managedEnvironmentId: environment.id
@@ -175,7 +184,7 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: containerRegistryLoginServer
-          identity: 'system'
+          identity: containerRegistryIdentityId
         }
       ]
       ingress: {
@@ -253,7 +262,10 @@ resource preprocessJob 'Microsoft.App/jobs@2024-03-01' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'SystemAssigned, UserAssigned'
+    userAssignedIdentities: {
+      '${containerRegistryIdentityId}': {}
+    }
   }
   properties: {
     environmentId: environment.id
@@ -261,7 +273,7 @@ resource preprocessJob 'Microsoft.App/jobs@2024-03-01' = {
       registries: [
         {
           server: containerRegistryLoginServer
-          identity: 'system'
+          identity: containerRegistryIdentityId
         }
       ]
       replicaTimeout: 1800
@@ -302,7 +314,10 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'SystemAssigned, UserAssigned'
+    userAssignedIdentities: {
+      '${containerRegistryIdentityId}': {}
+    }
   }
   properties: {
     environmentId: environment.id
@@ -310,7 +325,7 @@ resource inferenceJob 'Microsoft.App/jobs@2024-03-01' = {
       registries: [
         {
           server: containerRegistryLoginServer
-          identity: 'system'
+          identity: containerRegistryIdentityId
         }
       ]
       replicaTimeout: 1800
@@ -351,7 +366,10 @@ resource bakeJob 'Microsoft.App/jobs@2024-03-01' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'SystemAssigned, UserAssigned'
+    userAssignedIdentities: {
+      '${containerRegistryIdentityId}': {}
+    }
   }
   properties: {
     environmentId: environment.id
@@ -359,7 +377,7 @@ resource bakeJob 'Microsoft.App/jobs@2024-03-01' = {
       registries: [
         {
           server: containerRegistryLoginServer
-          identity: 'system'
+          identity: containerRegistryIdentityId
         }
       ]
       replicaTimeout: 1800

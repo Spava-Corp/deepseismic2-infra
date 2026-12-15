@@ -19,7 +19,10 @@ env:
 
 jobs:
   deploy-train-eastus:
+    # Deferred until TinyCorp GPU quota and satellite resource references are configured.
+    if: ${{ vars.ENABLE_GPU_TRAINING == 'true' }}
     runs-on: ubuntu-latest
+    environment: tinycorp
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,6 +33,10 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify TinyCorp deployment target
+        shell: pwsh
+        run: ./scripts/assert-azure-target.ps1
 
       # Delete existing ME + job so we can recreate with VNet integration.
       # Skip on first deploy into an empty RG (skip_delete=true).
