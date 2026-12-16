@@ -69,6 +69,10 @@ The workflow:
 
 The pre-authorized pull identity allows private images to start on a fresh deployment; app system identities remain available for runtime data access. The Container Apps environment remains internal/VNet-only, so endpoint access requires connectivity into that network. Existing datasets and model checkpoints are **not** migrated by deployment. GPU training remains deferred.
 
+The API and frontend system identities both receive **Storage Blob Data Reader** on the workload storage account. The project browser calls the API, so granting only the frontend access is insufficient. Processing, inference, and bake job identities retain **Storage Blob Data Contributor** for their output writes.
+
+For an existing deployment, select `rbac_only` on **Deploy Infra** to apply that same storage RBAC module using the live app/job identities without redeploying apps, images, or networking. Normal deployments still create these grants through `main.bicep`; the scoped mode is not needed for a fresh tenant.
+
 ### Local
 
 ```powershell

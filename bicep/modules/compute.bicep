@@ -416,6 +416,7 @@ resource bakeJob 'Microsoft.App/jobs@2024-03-01' = {
 output backendUrl string = empty(backend.properties.configuration.ingress.fqdn) ? '' : 'https://${backend.properties.configuration.ingress.fqdn}'
 output frontendUrl string = empty(frontend.properties.configuration.ingress.fqdn) ? '' : 'https://${frontend.properties.configuration.ingress.fqdn}'
 output defaultDomain string = environment.properties.defaultDomain
+output backendPrincipalId string = backend.identity.principalId
 output frontendPrincipalId string = frontend.identity.principalId
 output preprocessJobPrincipalId string = preprocessJob.identity.principalId
 output inferenceJobPrincipalId string = inferenceJob.identity.principalId

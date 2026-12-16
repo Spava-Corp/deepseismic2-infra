@@ -1,6 +1,9 @@
 @description('Storage account resource ID.')
 param storageAccountId string
 
+@description('Backend API principal ID for browsing and reading storage data.')
+param backendPrincipalId string
+
 @description('Frontend app principal ID.')
 param frontendPrincipalId string
 
@@ -16,6 +19,16 @@ param bakeJobPrincipalId string
 resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
   scope: resourceGroup()
   name: last(split(storageAccountId, '/'))
+}
+
+resource backendStorageReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: storageAccount
+  name: guid(storageAccount.id, backendPrincipalId, 'Storage Blob Data Reader')
+  properties: {
+    principalId: backendPrincipalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1')
+  }
 }
 
 resource frontendStorageReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {

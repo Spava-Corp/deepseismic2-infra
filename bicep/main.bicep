@@ -183,6 +183,7 @@ module rbac 'modules/rbac.bicep' = {
   name: 'rbac'
   params: {
     storageAccountId: storage.outputs.storageAccountId
+    backendPrincipalId: compute.outputs.backendPrincipalId
     frontendPrincipalId: compute.outputs.frontendPrincipalId
     preprocessJobPrincipalId: compute.outputs.preprocessJobPrincipalId
     inferenceJobPrincipalId: compute.outputs.inferenceJobPrincipalId

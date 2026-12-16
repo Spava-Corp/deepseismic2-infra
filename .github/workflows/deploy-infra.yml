@@ -6,6 +6,11 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      rbac_only:
+        description: 'Apply only storage RBAC using the current app/job identities; do not redeploy apps, images, or networking.'
+        type: boolean
+        required: false
+        default: false
       acr_tag:
         description: 'Tag to apply in ACR (e.g. v0.6.1). Leave blank to import and deploy the digests already pinned in dev.bicepparam.'
         required: false
@@ -54,7 +59,39 @@ jobs:
         shell: pwsh
         run: ./scripts/assert-azure-target.ps1
 
+      - name: Apply storage RBAC only
+        if: ${{ inputs.rbac_only == true }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend=$(az containerapp show -g "$RESOURCE_GROUP" -n ca-deepseismic2-api-dev -o json)
+          backend_principal=$(jq -er '.identity.principalId' <<< "$backend")
+          storage_account=$(jq -er '.properties.template.containers[0].env[]
+            | select(.name == "STORAGE_ACCOUNT_NAME") | .value' <<< "$backend")
+          storage_id=$(az storage account show -g "$RESOURCE_GROUP" -n "$storage_account" --query id -o tsv)
+          frontend_principal=$(az containerapp show -g "$RESOURCE_GROUP" -n ca-deepseismic2-ui-dev --query identity.principalId -o tsv)
+          preprocess_principal=$(az containerapp job show -g "$RESOURCE_GROUP" -n job-deepseismic2-preprocess-dev --query identity.principalId -o tsv)
+          inference_principal=$(az containerapp job show -g "$RESOURCE_GROUP" -n job-deepseismic2-inference-dev --query identity.principalId -o tsv)
+          bake_principal=$(az containerapp job show -g "$RESOURCE_GROUP" -n job-deepseismic2-bake-dev --query identity.principalId -o tsv)
+          for value in "$storage_id" "$backend_principal" "$frontend_principal" \
+            "$preprocess_principal" "$inference_principal" "$bake_principal"; do
+            [[ -n "$value" && "$value" != "None" ]] || { echo "::error::Missing storage account or workload identity"; exit 1; }
+          done
+          parameters=(
+            "storageAccountId=$storage_id"
+            "backendPrincipalId=$backend_principal"
+            "frontendPrincipalId=$frontend_principal"
+            "preprocessJobPrincipalId=$preprocess_principal"
+            "inferenceJobPrincipalId=$inference_principal"
+            "bakeJobPrincipalId=$bake_principal"
+          )
+          az deployment group create --resource-group "$RESOURCE_GROUP" \
+            --name deepseismic2-storage-rbac-${{ github.run_number }} \
+            --mode Incremental --template-file bicep/modules/rbac.bicep \
+            --parameters "${parameters[@]}" --query properties.provisioningState --output tsv
+
       - name: Bootstrap registry and image-pull identity
+        if: ${{ inputs.rbac_only != true }}
         shell: bash
         run: |
           set -euo pipefail
@@ -67,7 +104,7 @@ jobs:
             --output none
 
       - name: Import pinned app images into TinyCorp
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.acr_tag == '' }}
+        if: ${{ inputs.rbac_only != true && (github.event_name != 'workflow_dispatch' || inputs.acr_tag == '') }}
         shell: bash
         env:
           GHCR_USER: ${{ secrets.GHCR_USERNAME || 'x3nc0n' }}
@@ -106,7 +143,7 @@ jobs:
       # ---------------------------------------------------------------------
       - name: Import app images (GHCR -> ACR)
         id: import
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.acr_tag != '' }}
+        if: ${{ inputs.rbac_only != true && github.event_name == 'workflow_dispatch' && inputs.acr_tag != '' }}
         env:
           ACR_TAG: ${{ inputs.acr_tag }}
           API_SRC: ${{ inputs.ghcr_api_ref }}
@@ -177,6 +214,7 @@ jobs:
           fi
 
       - name: Validate template
+        if: ${{ inputs.rbac_only != true }}
         uses: azure/cli@v2
         with:
           azcliversion: latest
@@ -187,6 +225,7 @@ jobs:
               --parameters bicep/parameters/dev.bicepparam
 
       - name: Deploy infrastructure
+        if: ${{ inputs.rbac_only != true }}
         id: deploy
         uses: azure/arm-deploy@v2
         with:
@@ -197,6 +236,7 @@ jobs:
           failOnStdErr: false
 
       - name: Show deployment outputs
+        if: ${{ inputs.rbac_only != true }}
         uses: azure/cli@v2
         with:
           azcliversion: latest
@@ -254,6 +294,7 @@ jobs:
       # best-effort and never fails the deploy.
       # ---------------------------------------------------------------------
       - name: Garbage-collect stale revisions
+        if: ${{ inputs.rbac_only != true }}
         continue-on-error: true
         uses: azure/cli@v2
         with:
