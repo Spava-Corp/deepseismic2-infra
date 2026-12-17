@@ -1,6 +1,9 @@
 @description('Storage account resource ID.')
 param storageAccountId string
 
+@description('Azure OpenAI account resource ID for frontend chat and embeddings.')
+param openAiAccountId string
+
 @description('Backend API principal ID for browsing and reading storage data.')
 param backendPrincipalId string
 
@@ -19,6 +22,20 @@ param bakeJobPrincipalId string
 resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
   scope: resourceGroup()
   name: last(split(storageAccountId, '/'))
+}
+
+resource openAiAccount 'Microsoft.CognitiveServices/accounts@2023-05-01' existing = {
+  name: last(split(openAiAccountId, '/'))
+}
+
+resource frontendOpenAiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: openAiAccount
+  name: guid(openAiAccount.id, frontendPrincipalId, 'Cognitive Services OpenAI User')
+  properties: {
+    principalId: frontendPrincipalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+  }
 }
 
 resource backendStorageReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {

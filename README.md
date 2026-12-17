@@ -71,7 +71,9 @@ The pre-authorized pull identity allows private images to start on a fresh deplo
 
 The API and frontend system identities both receive **Storage Blob Data Reader** on the workload storage account. The project browser calls the API, so granting only the frontend access is insufficient. Processing, inference, and bake job identities retain **Storage Blob Data Contributor** for their output writes.
 
-For an existing deployment, select `rbac_only` on **Deploy Infra** to apply that same storage RBAC module using the live app/job identities without redeploying apps, images, or networking. Normal deployments still create these grants through `main.bicep`; the scoped mode is not needed for a fresh tenant.
+The frontend runs the AI chat agent directly and receives **Cognitive Services OpenAI User** on the workload OpenAI account for chat completions and embeddings. Storage permissions alone do not authorize model calls.
+
+For an existing deployment, select `rbac_only` on **Deploy Infra** to apply that same storage and OpenAI RBAC module using the live app/job identities and configured accounts without redeploying apps, images, or networking. Normal deployments still create these grants through `main.bicep`; the scoped mode is not needed for a fresh tenant.
 
 ### Local
 

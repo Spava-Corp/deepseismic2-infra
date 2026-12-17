@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       rbac_only:
-        description: 'Apply only storage RBAC using the current app/job identities; do not redeploy apps, images, or networking.'
+        description: 'Apply only storage and OpenAI RBAC using the current app/job identities; do not redeploy apps, images, or networking.'
         type: boolean
         required: false
         default: false
@@ -59,7 +59,7 @@ jobs:
         shell: pwsh
         run: ./scripts/assert-azure-target.ps1
 
-      - name: Apply storage RBAC only
+      - name: Apply workload RBAC only
         if: ${{ inputs.rbac_only == true }}
         shell: bash
         run: |
@@ -69,16 +69,22 @@ jobs:
           storage_account=$(jq -er '.properties.template.containers[0].env[]
             | select(.name == "STORAGE_ACCOUNT_NAME") | .value' <<< "$backend")
           storage_id=$(az storage account show -g "$RESOURCE_GROUP" -n "$storage_account" --query id -o tsv)
-          frontend_principal=$(az containerapp show -g "$RESOURCE_GROUP" -n ca-deepseismic2-ui-dev --query identity.principalId -o tsv)
+          frontend=$(az containerapp show -g "$RESOURCE_GROUP" -n ca-deepseismic2-ui-dev -o json)
+          frontend_principal=$(jq -er '.identity.principalId' <<< "$frontend")
+          openai_account=$(jq -er '.properties.template.containers[0].env[]
+            | select(.name == "AZURE_OPENAI_ENDPOINT") | .value
+            | capture("^https://(?<account>[a-zA-Z0-9-]+)\\.openai\\.azure\\.com/?$").account' <<< "$frontend")
+          openai_id=$(az cognitiveservices account show -g "$RESOURCE_GROUP" -n "$openai_account" --query id -o tsv)
           preprocess_principal=$(az containerapp job show -g "$RESOURCE_GROUP" -n job-deepseismic2-preprocess-dev --query identity.principalId -o tsv)
           inference_principal=$(az containerapp job show -g "$RESOURCE_GROUP" -n job-deepseismic2-inference-dev --query identity.principalId -o tsv)
           bake_principal=$(az containerapp job show -g "$RESOURCE_GROUP" -n job-deepseismic2-bake-dev --query identity.principalId -o tsv)
-          for value in "$storage_id" "$backend_principal" "$frontend_principal" \
+          for value in "$storage_id" "$openai_id" "$backend_principal" "$frontend_principal" \
             "$preprocess_principal" "$inference_principal" "$bake_principal"; do
-            [[ -n "$value" && "$value" != "None" ]] || { echo "::error::Missing storage account or workload identity"; exit 1; }
+            [[ -n "$value" && "$value" != "None" ]] || { echo "::error::Missing workload account or identity"; exit 1; }
           done
           parameters=(
             "storageAccountId=$storage_id"
+            "openAiAccountId=$openai_id"
             "backendPrincipalId=$backend_principal"
             "frontendPrincipalId=$frontend_principal"
             "preprocessJobPrincipalId=$preprocess_principal"
@@ -86,7 +92,7 @@ jobs:
             "bakeJobPrincipalId=$bake_principal"
           )
           az deployment group create --resource-group "$RESOURCE_GROUP" \
-            --name deepseismic2-storage-rbac-${{ github.run_number }} \
+            --name deepseismic2-workload-rbac-${{ github.run_number }} \
             --mode Incremental --template-file bicep/modules/rbac.bicep \
             --parameters "${parameters[@]}" --query properties.provisioningState --output tsv
 
