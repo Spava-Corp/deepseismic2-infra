@@ -48,6 +48,32 @@ resource backendStorageReader 'Microsoft.Authorization/roleAssignments@2022-04-0
   }
 }
 
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' existing = {
+  parent: storageAccount
+  name: 'default'
+}
+
+var backendOutputContainerNames = [
+  'staged'
+  'results'
+  'catalog'
+]
+
+resource backendOutputContainers 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' existing = [for containerName in backendOutputContainerNames: {
+  parent: blobService
+  name: containerName
+}]
+
+resource backendOutputContributors 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (containerName, index) in backendOutputContainerNames: {
+  scope: backendOutputContainers[index]
+  name: guid(backendOutputContainers[index].id, backendPrincipalId, 'Storage Blob Data Contributor')
+  properties: {
+    principalId: backendPrincipalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+  }
+}]
+
 resource frontendStorageReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: storageAccount
   name: guid(storageAccount.id, frontendPrincipalId, 'Storage Blob Data Reader')

@@ -71,9 +71,28 @@ The pre-authorized pull identity allows private images to start on a fresh deplo
 
 The API and frontend system identities both receive **Storage Blob Data Reader** on the workload storage account. The project browser calls the API, so granting only the frontend access is insufficient. Processing, inference, and bake job identities retain **Storage Blob Data Contributor** for their output writes.
 
+The API also receives **Storage Blob Data Contributor** scoped separately to `staged`, `results`, and `catalog`: SEG-Y ingest writes staged volumes and survey metadata; fault detection writes probability/mask volumes and run manifests. It cannot write `raw` or `features`. The current application executes these operations in API background tasks, not under the similarly named Container Apps job identities.
+
 The frontend runs the AI chat agent directly and receives **Cognitive Services OpenAI User** on the workload OpenAI account for chat completions and embeddings. Storage permissions alone do not authorize model calls.
 
 For an existing deployment, select `rbac_only` on **Deploy Infra** to apply that same storage and OpenAI RBAC module using the live app/job identities and configured accounts without redeploying apps, images, or networking. Normal deployments still create these grants through `main.bicep`; the scoped mode is not needed for a fresh tenant.
+
+### Runtime access and acceptance
+
+| Component | Runtime access and deployment ownership |
+|---|---|
+| API system identity | Account-level blob reads; writes only to `staged`, `results`, `catalog`, declared in `rbac.bicep` |
+| Frontend system identity | Blob reads and account-scoped OpenAI User, declared in `rbac.bicep`; application tools call the internal API |
+| Three manual Container Apps job identities | Blob Contributor from `rbac.bicep`; these are reserved job definitions, not the serving fault-detection executor. Their default image starts the API server, so a real batch execution must supply a batch command and inputs |
+| Registry pull identity | `AcrPull` assigned before app creation by `container-registry.bicep`, shared by apps/jobs |
+| Azure ML workspace identity | Azure ML provisions its service-managed Azure AI Administrator, Blob Contributor, File Privileged Contributor, and Key Vault Administrator grants when creating the system-assigned workspace and linked resources; GPU training remains disabled |
+| AI Search | Private supporting service; the pinned agent uses OpenAI function calling and API tools, not a Search client. No speculative Search data roles are granted |
+
+Storage uses Entra ID only (`allowSharedKeyAccess: false`), private endpoints, and no anonymous blob access. Application identities do not need storage keys, Key Vault secrets, subscription-wide Contributor, or management-plane job-start rights for the current serving paths. Cross-team Front Door private-endpoint approval remains an ALZ integration prerequisite.
+
+Provisioned is not the same as training-ready: TinyCorp's default Azure ML datastores still declare `AccountKey` credentials while storage shared keys are disabled. Before enabling training, migrate those datastore/workspace authentication settings to identity-based access and establish the private compute-to-storage path. The current chat/viewer/fault-detection workflows do not use Azure ML or the reserved batch jobs; their successful checks do not certify those deferred paths.
+
+After connecting Front Door, set the `tinycorp` environment variable `SERVING_BASE_URL` to its HTTPS root URL. Every normal or `rbac_only` Actions deployment then runs `scripts/test-serving-workload.ps1`: it checks all five storage browser containers and a real OpenAI response. After migrating data, set `SERVING_SMOKE_SURVEY` to a small loaded survey with the configured model checkpoint (TinyCorp uses `f3-netherlands`). The same check then runs bounded-inline fault detection and requires a completed result, persisted catalog manifest, and readable live fault overlay. Each attempt creates one new inference run; it does not overwrite existing runs or source data. Actions retries only explicit authorization errors while new RBAC propagates (up to 12 attempts, 30 seconds apart); other failures stop immediately. Missing smoke configuration is reported explicitly, not treated as application acceptance.
 
 ### Local
 

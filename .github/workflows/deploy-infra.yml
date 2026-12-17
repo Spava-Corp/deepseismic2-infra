@@ -82,6 +82,7 @@ jobs:
             "$preprocess_principal" "$inference_principal" "$bake_principal"; do
             [[ -n "$value" && "$value" != "None" ]] || { echo "::error::Missing workload account or identity"; exit 1; }
           done
+
           parameters=(
             "storageAccountId=$storage_id"
             "openAiAccountId=$openai_id"
@@ -321,3 +322,28 @@ jobs:
                 fi
               done
             done
+
+      - name: Verify serving workflows
+        if: ${{ vars.SERVING_BASE_URL != '' }}
+        shell: pwsh
+        env:
+          SERVING_BASE_URL: ${{ vars.SERVING_BASE_URL }}
+          SERVING_SMOKE_SURVEY: ${{ vars.SERVING_SMOKE_SURVEY }}
+        run: |
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+            try {
+              ./scripts/test-serving-workload.ps1 -BaseUrl $env:SERVING_BASE_URL -SurveyId $env:SERVING_SMOKE_SURVEY
+              break
+            } catch {
+              if ($attempt -eq 12 -or $_.Exception.Message -notmatch 'AuthorizationPermissionMismatch|AuthenticationError|PermissionDenied') {
+                throw
+              }
+              Write-Warning "Runtime authorization has not propagated yet ($attempt/12): $($_.Exception.Message)"
+              Start-Sleep -Seconds 30
+            }
+          }
+
+      - name: Report missing serving smoke URL
+        if: ${{ vars.SERVING_BASE_URL == '' }}
+        shell: bash
+        run: echo "::warning::Application workflows were not checked. Set tinycorp environment variable SERVING_BASE_URL after Front Door is connected, and SERVING_SMOKE_SURVEY after data migration to exercise inference."
