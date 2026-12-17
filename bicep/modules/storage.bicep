@@ -18,7 +18,7 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   properties: {
     accessTier: 'Hot'
     allowBlobPublicAccess: false
-    allowSharedKeyAccess: true
+    allowSharedKeyAccess: false
     isHnsEnabled: false
     minimumTlsVersion: 'TLS1_2'
     publicNetworkAccess: 'Disabled'

@@ -82,6 +82,7 @@ jobs:
             "$preprocess_principal" "$inference_principal" "$bake_principal"; do
             [[ -n "$value" && "$value" != "None" ]] || { echo "::error::Missing workload account or identity"; exit 1; }
           done
+
           parameters=(
             "storageAccountId=$storage_id"
             "openAiAccountId=$openai_id"
@@ -321,3 +322,16 @@ jobs:
                 fi
               done
             done
+
+      - name: Verify serving workflows
+        if: ${{ vars.SERVING_BASE_URL != '' }}
+        shell: pwsh
+        env:
+          SERVING_BASE_URL: ${{ vars.SERVING_BASE_URL }}
+          SERVING_SMOKE_SURVEY: ${{ vars.SERVING_SMOKE_SURVEY }}
+        run: ./scripts/test-serving-workload.ps1 -BaseUrl $env:SERVING_BASE_URL -SurveyId $env:SERVING_SMOKE_SURVEY
+
+      - name: Report missing serving smoke URL
+        if: ${{ vars.SERVING_BASE_URL == '' }}
+        shell: bash
+        run: echo "::warning::Application workflows were not checked. Set tinycorp environment variable SERVING_BASE_URL after Front Door is connected, and SERVING_SMOKE_SURVEY after data migration to exercise inference."
