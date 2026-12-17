@@ -329,7 +329,19 @@ jobs:
         env:
           SERVING_BASE_URL: ${{ vars.SERVING_BASE_URL }}
           SERVING_SMOKE_SURVEY: ${{ vars.SERVING_SMOKE_SURVEY }}
-        run: ./scripts/test-serving-workload.ps1 -BaseUrl $env:SERVING_BASE_URL -SurveyId $env:SERVING_SMOKE_SURVEY
+        run: |
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+            try {
+              ./scripts/test-serving-workload.ps1 -BaseUrl $env:SERVING_BASE_URL -SurveyId $env:SERVING_SMOKE_SURVEY
+              break
+            } catch {
+              if ($attempt -eq 12 -or $_.Exception.Message -notmatch 'AuthorizationPermissionMismatch|AuthenticationError|PermissionDenied') {
+                throw
+              }
+              Write-Warning "Runtime authorization has not propagated yet ($attempt/12): $($_.Exception.Message)"
+              Start-Sleep -Seconds 30
+            }
+          }
 
       - name: Report missing serving smoke URL
         if: ${{ vars.SERVING_BASE_URL == '' }}
